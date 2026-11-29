@@ -8,6 +8,7 @@ import { errorHandler, notFoundHandler } from './middleware/error';
 import { adminRouter } from './modules/admin/admin.routes';
 import { authRouter } from './modules/auth/auth.routes';
 import { consentRouter, partnerRouter, registryRouter } from './modules/consent/consent.routes';
+import { logRouter } from './modules/transparency/log';
 import { issuerRouter, meRouter } from './modules/records/records.routes';
 
 export function createApp() {
@@ -27,6 +28,7 @@ export function createApp() {
   // Server-to-server and public endpoints: no browser credentials involved.
   app.use('/api/partner', partnerRouter);
   app.use('/api/registry', cors(), registryRouter);
+  app.use('/api/log', cors(), logRouter);
 
   // Browser endpoints used by the EduVault web app.
   const browserCors = cors({ origin: env.CLIENT_ORIGIN.split(','), credentials: true });

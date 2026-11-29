@@ -118,6 +118,8 @@ export const AUDIT_ACTION_INFO: Record<string, { title: string; phrase: string; 
   DOCUMENT_REVIEWED: { title: 'Document checked', phrase: 'recorded a document check', category: 'VERIFICATION' },
   COLLEGE_KEY_SAVED: { title: 'College signing key saved', phrase: 'saved a college signing key on first use', category: 'VERIFICATION' },
   COLLEGE_KEY_ALERT: { title: 'College key needs approval', phrase: 'met a new or changed college signing key', category: 'SECURITY' },
+  TRANSPARENCY_ALARM: { title: 'EduVault log alarm', phrase: 'found EduVault’s public log inconsistent', category: 'SECURITY' },
+  TRANSPARENCY_RESET: { title: 'EduVault log witness reset', phrase: 'reset the EduVault log witness after an alarm', category: 'SECURITY' },
   COLLEGE_KEY_DECIDED: { title: 'College key approved or blocked', phrase: 'decided on a college signing key', category: 'SECURITY' },
   ENROLMENT_CHECKED: { title: 'Enrolment checked on EduVault', phrase: 'checked a college enrolment on EduVault', category: 'VERIFICATION' },
   VOLUNTEER_REVIEW_SUBMITTED: { title: 'Volunteer review submitted', phrase: 'submitted a volunteer review', category: 'VERIFICATION' },

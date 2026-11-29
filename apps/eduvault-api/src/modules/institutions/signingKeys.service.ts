@@ -15,6 +15,7 @@ import { AppError } from '../../utils/AppError';
 import { AUDIT_ACTIONS, audit } from '../audit/audit.service';
 import { User } from '../auth/user.model';
 import { issuerInstitution } from '../records/records.service';
+import { logEvent } from '../transparency/log';
 import { Institution, activeKey, awaitingKey, type InstitutionDoc, type SigningKeyDoc } from './institution.model';
 import { certificateSignedByRoot, fingerprintOf, pemFromRaw, rawFromPem, rootKeyInfo, verifySignature } from './keys';
 
@@ -113,6 +114,9 @@ export async function retireKey(userId: string, keyId: string, reason: string, r
     key.retiredReason = reason;
   }
   await inst.save();
+  if (key.retiredAt && key.certificate) {
+    await logEvent({ type: 'KEY_RETIRED', institutionId: inst.id, keyId, retiredAt: key.retiredAt.toISOString() });
+  }
   await audit({ actorId: userId, actorRole: 'ISSUER', action: AUDIT_ACTIONS.SIGNING_KEY_RETIRED, resourceType: 'Institution', resourceId: inst.id, metadata: { keyId, reason }, req });
   return myKeys(userId);
 }
@@ -188,6 +192,13 @@ export async function certifyKey(adminId: string, institutionId: string, keyId: 
     }
   }
   await inst.save();
+  // Model B: the certificate, and any key it replaced, go into the public log.
+  await logEvent({ type: 'KEY_CERTIFIED', institutionId: inst.id, keyId, publicKey: key.publicKey, custody: key.custody, certificateSignature: cert.signature });
+  for (const k of inst.signingKeys) {
+    if ((legacy ? k.keyId === keyId : retired.includes(k.keyId)) && k.retiredAt) {
+      await logEvent({ type: 'KEY_RETIRED', institutionId: inst.id, keyId: k.keyId, retiredAt: k.retiredAt.toISOString() });
+    }
+  }
   await audit({
     actorId: adminId,
     actorRole: 'ADMIN',

@@ -3,6 +3,12 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   canonicalJson,
+  consistencyPath,
+  inclusionPath,
+  leafHashOf,
+  merkleRoot,
+  type LogEntryData,
+  type SignedTreeHead,
   type IssuerRegistryEntry,
   type KeyCertificate,
   type KeyCertificatePayload,
@@ -15,6 +21,7 @@ import { connectDB, disconnectDB } from '../src/config/db';
 import { env } from '../src/config/env';
 import { AppError } from '../src/utils/AppError';
 import { TrustedKey } from '../src/modules/eduvault/trustedKeys';
+import { LogWitness } from '../src/modules/eduvault/witness';
 import { VaultError, vaultClient } from '../src/modules/eduvault/vaultClient';
 import { assessMarksheet, checkKeyCertificate, institutionsMatch, namesMatch } from '../src/modules/eduvault/verify';
 import { DEMO_PASSWORD, seedDemoUsers } from './fixtures';
@@ -36,6 +43,21 @@ const otherKey = newKey();
 const INSTITUTION_ID = '665f1c2b9d3e4a0012345678';
 const MARKSHEET_PDF = Buffer.from('%PDF-1.4\n% Semester 5 marksheet (test)\n%%EOF');
 const YEAR = 365 * 24 * 3600 * 1000;
+
+/** A fake EduVault transparency log with real Merkle proofs and a real signing key. */
+const Hb = (d: Uint8Array) => new Uint8Array(crypto.createHash('sha256').update(d).digest());
+const log = {
+  key: newKey(),
+  leaves: [] as string[],
+  add(data: LogEntryData) {
+    const leaf = leafHashOf(data, Hb);
+    if (!this.leaves.includes(leaf)) this.leaves.push(leaf);
+  },
+  head(): SignedTreeHead {
+    const head = { schema: 'eduvault.tree-head/v1' as const, treeSize: this.leaves.length, rootHash: merkleRoot(this.leaves, Hb), timestamp: new Date().toISOString() };
+    return { head, signature: crypto.sign(null, Buffer.from(sha(canonicalJson(head)), 'hex'), this.key).toString('base64'), logPublicKey: raw(this.key) };
+  },
+};
 
 function certificate(key: crypto.KeyObject, keyId = 'KVCE-TEST-1', opts: { root?: crypto.KeyObject; validFrom?: Date; validTo?: Date } = {}): KeyCertificate {
   const from = opts.validFrom ?? new Date(Date.now() - YEAR);
@@ -68,6 +90,14 @@ function registryKey(key: crypto.KeyObject, keyId = 'KVCE-TEST-1', cert: KeyCert
     ...extra,
   };
 }
+/** Builds a registry key and records its certificate in the fake log, as EduVault does. */
+function loggedKey(...args: Parameters<typeof registryKey>): RegistryKey {
+  const k = registryKey(...args);
+  if (k.certificate) {
+    log.add({ type: 'KEY_CERTIFIED', institutionId: INSTITUTION_ID, keyId: k.keyId, publicKey: k.certificate.payload.publicKey, custody: k.custody, certificateSignature: k.certificate.signature });
+  }
+  return k;
+}
 
 const registry: IssuerRegistryEntry = {
   institutionId: INSTITUTION_ID,
@@ -75,7 +105,7 @@ const registry: IssuerRegistryEntry = {
   university: 'Coastal Technological University (Test)',
   code: 'KVCE-TEST',
   status: 'ACTIVE',
-  keys: [registryKey(privateKey)],
+  keys: [loggedKey(privateKey)],
 };
 const withKeys = (...keys: RegistryKey[]): IssuerRegistryEntry => ({ ...registry, keys });
 
@@ -98,8 +128,9 @@ function payload(overrides: Partial<MarksheetPayload> = {}): MarksheetPayload {
   };
 }
 
-function signed(p: MarksheetPayload, key = privateKey, pdf = MARKSHEET_PDF, keyId = 'KVCE-TEST-1'): RedeemResponse {
+function signed(p: MarksheetPayload, key = privateKey, pdf = MARKSHEET_PDF, keyId = 'KVCE-TEST-1', logIt = true): RedeemResponse {
   const documentHash = crypto.createHash('sha256').update(canonicalJson(p)).digest('hex');
+  if (logIt) log.add({ type: 'MARKSHEET_ISSUED', institutionId: p.issuer.institutionId, keyId, documentId: p.documentId, documentHash });
   return {
     consentReference: 'CNS-2026-TESTTEST',
     sharedAt: new Date().toISOString(),
@@ -147,6 +178,13 @@ beforeEach(() => {
     return { requestId: 'req-1', consentUrl: 'http://localhost:5174/consent/req-1', expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() };
   });
   vi.spyOn(vaultClient, 'getIssuer').mockResolvedValue(registry);
+  vi.spyOn(vaultClient, 'getTreeHead').mockImplementation(async () => log.head());
+  vi.spyOn(vaultClient, 'inclusionProof').mockImplementation(async (leaf, size) => {
+    const leafIndex = log.leaves.slice(0, size).indexOf(leaf);
+    if (leafIndex < 0) throw new VaultError(404, 'NOT_IN_LOG', 'This entry is not in the log');
+    return { leafIndex, treeSize: size, path: inclusionPath(leafIndex, log.leaves.slice(0, size), Hb) };
+  });
+  vi.spyOn(vaultClient, 'consistencyProof').mockImplementation(async (first, second) => ({ first, second, path: consistencyPath(first, log.leaves.slice(0, second), Hb) }));
 });
 
 describe('matching rules', () => {
@@ -236,6 +274,8 @@ describe('Verify using EduVault', () => {
     expect(doc.status).toBe('VERIFIED');
     expect(doc.verification.signatureValid).toBe(true);
     expect(doc.verification).toMatchObject({ keyCertified: true, keyPin: 'TRUSTED', keyCustody: 'INSTITUTION' });
+    expect(doc.verification.transparency).toMatchObject({ keyLogged: true, documentLogged: true });
+    expect(doc.verification.transparency.problem).toBeFalsy();
     expect(await TrustedKey.countDocuments({ institutionId: INSTITUTION_ID, status: 'TRUSTED', reason: 'FIRST_KEY' })).toBe(1);
     expect(doc.verification.consentReference).toBe('CNS-2026-TESTTEST');
     expect(doc.verification.checks.every((c: { match: boolean }) => c.match)).toBe(true);
@@ -302,7 +342,7 @@ describe('Verify using EduVault', () => {
     const pending = async () => (await request(app).get('/api/trusted-keys').set('Authorization', adminToken)).body.items.filter((k: { status: string }) => k.status === 'PENDING');
 
     it('holds a new college key for an admin, even when it is properly certified', async () => {
-      const doc = await importWith(signed(payload(), next, MARKSHEET_PDF, 'KVCE-TEST-2'), withKeys(registryKey(privateKey), registryKey(next, 'KVCE-TEST-2')), 'e');
+      const doc = await importWith(signed(payload(), next, MARKSHEET_PDF, 'KVCE-TEST-2'), withKeys(loggedKey(privateKey), loggedKey(next, 'KVCE-TEST-2')), 'e');
       expect(doc.status).toBe('REVIEW_REQUIRED');
       expect(doc.verification).toMatchObject({ keyCertified: true, keyPin: 'NEW_KEY' });
       const list = await pending();
@@ -315,24 +355,101 @@ describe('Verify using EduVault', () => {
       const ok = await request(app).patch(`/api/trusted-keys/${k.id}`).set('Authorization', adminToken).send({ status: 'TRUSTED', note: 'Confirmed by phone with the college' });
       expect(ok.status).toBe(200);
       expect(ok.body.key).toMatchObject({ status: 'TRUSTED', decidedBy: 'Admin' });
-      const doc = await importWith(signed(payload(), next, MARKSHEET_PDF, 'KVCE-TEST-2'), withKeys(registryKey(next, 'KVCE-TEST-2')), 'f');
+      const doc = await importWith(signed(payload(), next, MARKSHEET_PDF, 'KVCE-TEST-2'), withKeys(loggedKey(next, 'KVCE-TEST-2')), 'f');
       expect(doc.status).toBe('VERIFIED');
     });
 
     it('flags a different key under a key ID it already knows, and rejects a blocked key', async () => {
-      const doc = await importWith(signed(payload(), swapped), withKeys(registryKey(swapped)), 'g');
+      const doc = await importWith(signed(payload(), swapped), withKeys(loggedKey(swapped)), 'g');
       expect(doc.verification.keyPin).toBe('CHANGED');
       expect(doc.status).toBe('REVIEW_REQUIRED');
 
       const [k] = await pending();
       expect(k.reason).toBe('KEY_CHANGED');
       await request(app).patch(`/api/trusted-keys/${k.id}`).set('Authorization', adminToken).send({ status: 'BLOCKED' });
-      const again = await importWith(signed(payload(), swapped), withKeys(registryKey(swapped)), 'h');
+      const again = await importWith(signed(payload(), swapped), withKeys(loggedKey(swapped)), 'h');
       expect(again.status).toBe('REJECTED');
     });
 
     it('only admins can see or decide college keys', async () => {
       expect((await request(app).get('/api/trusted-keys').set('Authorization', token)).status).toBe(403);
+    });
+  });
+
+  describe('public transparency log (Model B)', () => {
+    const importOnce = async (pkg: RedeemResponse, code: string) => {
+      const state = await startImport();
+      vi.spyOn(vaultClient, 'redeem').mockResolvedValue(pkg);
+      const res = await complete({ state, code: code.repeat(43) });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      return res.body.application.documents.find((d: { type: string }) => d.type === 'MARKSHEET');
+    };
+    const witness = async () => (await request(app).get('/api/eduvault-log').set('Authorization', adminToken)).body;
+    const reset = () => request(app).post('/api/eduvault-log/reset').set('Authorization', adminToken);
+
+    it('remembers the last log state it checked', async () => {
+      const w = await witness();
+      expect(w.treeSize).toBe(log.leaves.length);
+      expect(w.logPublicKey).toBe(raw(log.key));
+      expect(w.alarm).toBeUndefined();
+    });
+
+    it('sends a marksheet that is missing from the log to review', async () => {
+      const doc = await importOnce(signed(payload({ documentId: 'EVM-2026-000777' }), privateKey, MARKSHEET_PDF, 'KVCE-TEST-1', false), 'i');
+      expect(doc.status).toBe('REVIEW_REQUIRED');
+      expect(doc.verification.transparency).toMatchObject({ keyLogged: true, documentLogged: false, problem: 'NOT_LOGGED' });
+    });
+
+    it('raises an alarm when EduVault rewrites its history', async () => {
+      const original = [...log.leaves];
+      log.leaves[0] = 'f'.repeat(64);
+      const doc = await importOnce(signed(payload()), 'j');
+      expect(doc.status).toBe('REVIEW_REQUIRED');
+      expect(doc.verification.transparency.problem).toBe('FORKED');
+      expect((await witness()).alarm).toMatchObject({ reason: 'FORKED' });
+
+      // The alarm stays, even if EduVault shows the old history again, until an admin resets it.
+      log.leaves = original;
+      expect((await importOnce(signed(payload()), 'k')).verification.transparency.problem).toBe('FORKED');
+      expect((await reset()).status).toBe(200);
+      expect((await importOnce(signed(payload()), 'l')).status).toBe('VERIFIED');
+    });
+
+    it('raises an alarm when the log key changes', async () => {
+      const oldKey = log.key;
+      log.key = newKey();
+      expect((await importOnce(signed(payload()), 'm')).verification.transparency.problem).toBe('LOG_KEY_CHANGED');
+      log.key = oldKey;
+      await reset();
+    });
+
+    it('raises an alarm when entries disappear', async () => {
+      await importOnce(signed(payload()), 'n');
+      const removed = log.leaves.pop()!;
+      expect((await importOnce(signed(payload(), privateKey, MARKSHEET_PDF, 'KVCE-TEST-1', false), 'o')).verification.transparency.problem).toBe('SHRUNK');
+      log.leaves.push(removed);
+      await reset();
+    });
+
+    it('reports the service as unavailable when the log cannot be reached', async () => {
+      vi.spyOn(vaultClient, 'getTreeHead').mockRejectedValue(new AppError(503, 'EDUVAULT_UNAVAILABLE', 'down'));
+      expect((await importOnce(signed(payload()), 'p')).status).toBe('SERVICE_UNAVAILABLE');
+    });
+
+    it('skips the log check when it is switched off', async () => {
+      env.EDUVAULT_TRANSPARENCY_LOG = 'off';
+      const doc = await importOnce(signed(payload({ documentId: 'EVM-2026-000888' }), privateKey, MARKSHEET_PDF, 'KVCE-TEST-1', false), 'q');
+      expect(doc.status).toBe('VERIFIED');
+      expect(doc.verification.transparency).toBeFalsy();
+      env.EDUVAULT_TRANSPARENCY_LOG = 'on';
+    });
+
+    it('only admins can see or reset the witness', async () => {
+      expect((await request(app).get('/api/eduvault-log').set('Authorization', token)).status).toBe(403);
+      expect((await request(app).post('/api/eduvault-log/reset').set('Authorization', token)).status).toBe(403);
+      // A check run by the admin saves the current state again.
+      expect((await request(app).post('/api/eduvault-log/check').set('Authorization', adminToken)).status).toBe(200);
+      expect(await LogWitness.countDocuments()).toBe(1);
     });
   });
 

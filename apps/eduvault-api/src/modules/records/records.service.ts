@@ -21,6 +21,7 @@ import { User } from '../auth/user.model';
 import { Institution, currentKey, type InstitutionDoc } from '../institutions/institution.model';
 import { sha256Hex, verifyDocumentSignature } from '../institutions/keys';
 import { signingKeyFor } from '../institutions/signingKeys.service';
+import { logEvent } from '../transparency/log';
 import { sha256, sniffMimeType, storage } from '../storage/storage';
 import { Marksheet, StudentRecord, nextDocumentId, type MarksheetDoc, type StudentRecordDoc } from './models';
 
@@ -376,6 +377,7 @@ export async function issueMarksheet(userId: string, id: string, signature: stri
     { new: true },
   );
   if (!issued) throw AppError.conflict('This marksheet has already been issued');
+  await logEvent({ type: 'MARKSHEET_ISSUED', institutionId: inst.id, keyId: key.keyId, documentId: payload.documentId, documentHash: pending.documentHash });
 
   await audit({ actorId: userId, actorRole: 'ISSUER', action: AUDIT_ACTIONS.MARKSHEET_ISSUED, resourceType: 'Marksheet', resourceId: issued.id, metadata: { documentId: payload.documentId, documentHash: pending.documentHash, keyId: key.keyId }, req });
   return toMarksheetDTO(issued, record, inst);
@@ -390,6 +392,7 @@ export async function revokeMarksheet(userId: string, id: string, reason: string
   m.revokedBy = new Types.ObjectId(userId);
   m.revocationReason = reason;
   await m.save();
+  await logEvent({ type: 'MARKSHEET_REVOKED', institutionId: inst.id, documentId: m.documentId!, documentHash: m.documentHash! });
   await audit({ actorId: userId, actorRole: 'ISSUER', action: AUDIT_ACTIONS.MARKSHEET_REVOKED, resourceType: 'Marksheet', resourceId: m.id, metadata: { documentId: m.documentId, reason }, req });
   return (await hydrateMarksheets([m]))[0];
 }

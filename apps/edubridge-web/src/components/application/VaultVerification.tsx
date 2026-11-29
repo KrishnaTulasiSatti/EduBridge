@@ -147,6 +147,21 @@ export function VaultVerificationDetails({ verification: v, documentId }: { veri
               }
             />
           )}
+          {v.transparency && (
+            <Row
+              label="Public log"
+              value={
+                <span className="inline-flex items-start gap-1.5">
+                  <CheckMark ok={!v.transparency.problem} />
+                  <span>
+                    {!v.transparency.problem
+                      ? `The college key and this marksheet are in EduVault’s public log (${v.transparency.treeSize} entries), and the log’s history was not changed`
+                      : 'The public log check did not pass'}
+                  </span>
+                </span>
+              }
+            />
+          )}
           {v.keyNote && <Row label="Key check" value={<span className="text-warning">{v.keyNote}</span>} />}
           <Row label="Document ID" value={v.documentId} mono />
           <Row label="Signing key" value={`${v.keyId}${v.keyFingerprint ? ` · ${v.keyFingerprint}` : ''}`} mono />

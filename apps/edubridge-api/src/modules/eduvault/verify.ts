@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { canonicalJson, ED25519_SPKI_PREFIX_HEX, type IssuerRegistryEntry, type RedeemResponse, type RegistryKey } from '@eduvault/shared';
-import type { DocumentStatus, DocumentVerificationDTO, KeyPinState, VerificationCheck } from '@edubridge/shared';
+import type { DocumentStatus, DocumentVerificationDTO, KeyPinState, TransparencyCheck, VerificationCheck } from '@edubridge/shared';
 
 /* ------------------------------------------------------------ Matching */
 
@@ -138,6 +138,14 @@ const PIN_NOTES: Record<Exclude<KeyPinState, 'TRUSTED'>, string> = {
   BLOCKED: 'An EduBridge admin has blocked this signing key.',
 };
 
+export const LOG_NOTES: Record<NonNullable<TransparencyCheck['problem']>, string> = {
+  BAD_SIGNATURE: 'The tree head from EduVault’s public log is not validly signed.',
+  LOG_KEY_CHANGED: 'EduVault’s public log is now signed with a different key than before.',
+  SHRUNK: 'EduVault’s public log is smaller than before. Entries were removed.',
+  FORKED: 'EduVault’s public log no longer contains the history EduBridge saw before. It was rewritten.',
+  NOT_LOGGED: 'The college key or this marksheet is not in EduVault’s public log.',
+};
+
 /* --------------------------------------------------------- Signature */
 
 /**
@@ -177,6 +185,8 @@ export interface KeyTrust {
   certificate: CertificateCheck;
   /** EduBridge's own record of the key. Only looked up for certified keys. */
   pin?: KeyPinState;
+  /** Model B: the transparency log check. Missing when switched off or not reached. */
+  transparency?: TransparencyCheck;
 }
 
 export function assessMarksheet(
@@ -190,7 +200,14 @@ export function assessMarksheet(
   const sig = checkSignature(doc, issuer, trust.certificate);
   const cert = trust.certificate;
   const certFatal = cert.problem === 'BAD_CERTIFICATE' || cert.problem === 'OUTSIDE_VALIDITY' || cert.problem === 'AFTER_RETIREMENT';
-  const keyNote = cert.problem ? CERTIFICATE_NOTES[cert.problem] : trust.pin && trust.pin !== 'TRUSTED' ? PIN_NOTES[trust.pin] : undefined;
+  const logProblem = trust.transparency?.problem;
+  const keyNote = cert.problem
+    ? CERTIFICATE_NOTES[cert.problem]
+    : trust.pin && trust.pin !== 'TRUSTED'
+      ? PIN_NOTES[trust.pin]
+      : logProblem
+        ? LOG_NOTES[logProblem]
+        : undefined;
   // The issuer must be in the registry under the same ID the document names, and currently trusted.
   const issuerTrusted = !!issuer && issuer.institutionId === p.issuer.institutionId && issuer.status === 'ACTIVE';
 
@@ -220,6 +237,9 @@ export function assessMarksheet(
   } else if (!cert.certified || (trust.pin && trust.pin !== 'TRUSTED')) {
     status = 'REVIEW_REQUIRED';
     summary = `The signature is valid, but the signing key still needs checking. ${keyNote} A reviewer will check the marksheet.`;
+  } else if (logProblem) {
+    status = 'REVIEW_REQUIRED';
+    summary = `The signature is valid, but the public log check did not pass. ${keyNote} A reviewer will check the marksheet.`;
   } else if (!issuerTrusted) {
     status = 'REVIEW_REQUIRED';
     summary = 'The signature is valid, but the issuing institution is not currently a trusted issuer. A reviewer will check it.';
@@ -247,6 +267,7 @@ export function assessMarksheet(
       keyCustody: sig.key?.custody,
       keyPin: trust.pin,
       keyNote,
+      transparency: trust.transparency,
       documentHash: sig.computedHash,
       hashMatches: sig.hashMatches,
       fileHashMatches: sig.fileHashMatches,

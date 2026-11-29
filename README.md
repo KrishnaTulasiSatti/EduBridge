@@ -166,6 +166,19 @@ EduBridge keeps its own copy of the root public key and remembers each college k
 sign. Marksheets they signed stay checkable once the admin certifies them under *Older keys held by EduVault* (certified only for the dates they were in use).
 `KEY_ENCRYPTION_KEY` is no longer used and can be removed from `.env`.
 
+### Public transparency log (Model B)
+
+EduVault also keeps an **append-only Merkle log** (RFC 6962 style, like Certificate Transparency) of every key certificate,
+key retirement, issued marksheet and revocation. Entries hold only IDs, public keys and hashes, never names or marks.
+
+- Public endpoints: `/api/log/sth` (signed tree head), `/api/log/proof/inclusion`, `/api/log/proof/consistency`, `/api/log/entries`.
+  The log is shown at `/log` on the EduVault website.
+- On start-up EduVault adds anything missing (older records, or an append that failed).
+- **EduBridge is a witness.** It remembers the last tree head. On every import it checks the head is signed by the same log key,
+  never shrinks, and is consistent with the old one (history not rewritten). It also checks that the college key's certificate
+  and the marksheet itself are in the log. A failure raises an alarm on *College keys*; marksheets then go to review until an admin resets the witness.
+- Turn the check off with `EDUVAULT_TRANSPARENCY_LOG=off` (EduBridge), for example to compare models in experiments.
+
 ## Verification and volunteer workspace (Phase 4)
 
 - **Verification queue**: submitted applications, oldest first. A volunteer (or admin) **claims** one atomically, so two people

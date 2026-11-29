@@ -1,12 +1,12 @@
 import { KeyRound } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { KEY_PIN_LABELS, type KeyPinState, type TrustedKeyDTO } from '@edubridge/shared';
+import { KEY_PIN_LABELS, type KeyPinState, type LogWitnessDTO, type TrustedKeyDTO } from '@edubridge/shared';
 import { EmptyState, PageHeader, Skeleton } from '@/components/dashboard/widgets';
 import { Alert } from '@/components/ui/alert';
 import { Badge, type BadgeTone } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
+import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { Field, Textarea } from '@/components/ui/input';
 import { api, getErrorMessage } from '@/lib/api';
@@ -16,6 +16,94 @@ const pinTone: Record<KeyPinState, BadgeTone> = { TRUSTED: 'success', NEW_KEY: '
 
 export function KeyPinBadge({ state }: { state: KeyPinState }) {
   return <Badge tone={pinTone[state]}>{KEY_PIN_LABELS[state]}</Badge>;
+}
+
+/** Model B: EduBridge's view of EduVault's public log. */
+function LogWitnessCard() {
+  const [w, setW] = useState<LogWitnessDTO | null>(null);
+  const [busy, setBusy] = useState<'check' | 'reset' | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  useEffect(() => {
+    api.get<LogWitnessDTO>('/eduvault-log').then((r) => setW(r.data)).catch(() => setW({}));
+  }, []);
+
+  const run = async (what: 'check' | 'reset') => {
+    setBusy(what);
+    try {
+      const { data } = await api.post<LogWitnessDTO>(`/eduvault-log/${what}`);
+      setW(data);
+      if (what === 'check') toast[data.alarm ? 'error' : 'success'](data.alarm ? 'The log check found a problem' : 'EduVault’s log is consistent');
+      else toast.success('Witness reset');
+      setConfirmReset(false);
+    } catch (e) {
+      toast.error(getErrorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Card className="mb-6">
+      <CardHeader
+        title="EduVault public log"
+        description="Every key certificate and marksheet is recorded in an append-only log. EduBridge checks that its history is never changed."
+        action={
+          <Button size="sm" variant="secondary" loading={busy === 'check'} onClick={() => run('check')}>
+            Check now
+          </Button>
+        }
+      />
+      <CardBody>
+        {!w ? (
+          <Skeleton className="h-12" />
+        ) : w.alarm ? (
+          <Alert tone="danger" title="EduVault showed a different history">
+            {w.alarm.detail} Seen on {formatDate(w.alarm.at, true)}. Marksheets go to review until this is resolved. Contact the EduVault
+            administrator before resetting.
+            <div className="mt-3">
+              <Button size="sm" variant="danger" onClick={() => setConfirmReset(true)}>
+                Reset witness
+              </Button>
+            </div>
+          </Alert>
+        ) : w.treeSize === undefined ? (
+          <p className="text-sm text-muted-foreground">Not checked yet. It is checked on the next EduVault import, or with Check now.</p>
+        ) : (
+          <dl className="grid gap-3 text-sm sm:grid-cols-3">
+            <div>
+              <dt className="text-[13px] text-muted-foreground">Entries</dt>
+              <dd className="mt-0.5 font-medium">{w.treeSize}</dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-[13px] text-muted-foreground">Root hash</dt>
+              <dd className="mt-0.5 break-all font-mono text-[12.5px]">{w.rootHash}</dd>
+            </div>
+            <div>
+              <dt className="text-[13px] text-muted-foreground">Last checked</dt>
+              <dd className="mt-0.5">{formatDate(w.checkedAt, true)}</dd>
+            </div>
+          </dl>
+        )}
+      </CardBody>
+      <Dialog
+        open={confirmReset}
+        onClose={() => setConfirmReset(false)}
+        title="Reset the log witness?"
+        description="EduBridge will accept EduVault’s current log as the new starting point. Do this only after the cause is understood. The alarm stays in the audit log."
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setConfirmReset(false)}>
+              Cancel
+            </Button>
+            <Button variant="danger" loading={busy === 'reset'} onClick={() => run('reset')}>
+              Reset
+            </Button>
+          </>
+        }
+      />
+    </Card>
+  );
 }
 
 const reasonText: Record<TrustedKeyDTO['reason'], string> = {
@@ -75,6 +163,8 @@ export default function CollegeKeysPage() {
           waiting key go to manual review.
         </Alert>
       )}
+
+      <LogWitnessCard />
 
       <Card>
         {!data ? (

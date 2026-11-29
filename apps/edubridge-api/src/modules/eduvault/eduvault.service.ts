@@ -12,6 +12,7 @@ import { AUDIT_ACTIONS, audit } from '../audit/audit.service';
 import { User } from '../auth/user.model';
 import { sha256, sniffMimeType, storage } from '../storage/storage';
 import { pinKey } from './trustedKeys';
+import { LogUnavailable, checkTransparency } from './witness';
 import { VaultError, vaultClient } from './vaultClient';
 import { assessMarksheet, checkKeyCertificate, fingerprintOfRaw, type KeyTrust } from './verify';
 
@@ -133,6 +134,31 @@ export async function completeImport(userId: string, input: { state: string; cod
     );
   }
 
+  // Model B: the key certificate and this marksheet must both be in EduVault's public log, and the log
+  // must only have grown since EduBridge last looked.
+  let logUnavailable = false;
+  if (env.EDUVAULT_TRANSPARENCY_LOG === 'on' && issuer && cert.certified && cert.key?.certificate && cert.certifiedPublicKey) {
+    const d = shared.document;
+    try {
+      trust.transparency = await checkTransparency(
+        {
+          type: 'KEY_CERTIFIED',
+          institutionId: issuer.institutionId,
+          keyId: d.signature.keyId,
+          publicKey: cert.certifiedPublicKey,
+          custody: cert.key.custody,
+          certificateSignature: cert.key.certificate.signature,
+        },
+        { type: 'MARKSHEET_ISSUED', institutionId: d.payload.issuer.institutionId, keyId: d.signature.keyId, documentId: d.payload.documentId, documentHash: d.signature.documentHash },
+        userId,
+        req,
+      );
+    } catch (e) {
+      if (!(e instanceof LogUnavailable)) throw e;
+      logUnavailable = true;
+    }
+  }
+
   const [user, profile] = await Promise.all([User.findById(userId).select('fullName'), StudentProfile.findOne({ user: userId })]);
   const assessed = assessMarksheet(
     shared,
@@ -149,6 +175,9 @@ export async function completeImport(userId: string, input: { state: string; cod
   if (registryUnavailable) {
     status = 'SERVICE_UNAVAILABLE';
     assessed.verification.summary = 'The marksheet was received, but the EduVault issuer registry could not be reached to check its signature. Please import it again later.';
+  } else if (logUnavailable && assessed.status === 'VERIFIED') {
+    status = 'SERVICE_UNAVAILABLE';
+    assessed.verification.summary = 'The signature is valid, but EduVault’s public log could not be reached to finish the check. Please import it again later.';
   }
 
   // Store the signed PDF itself; the signature details are kept with the document's verification record.
@@ -194,6 +223,8 @@ export async function completeImport(userId: string, input: { state: string; cod
       signatureValid: assessed.verification.signatureValid,
       keyCertified: assessed.verification.keyCertified,
       keyPin: assessed.verification.keyPin,
+      logChecked: !!assessed.verification.transparency,
+      logProblem: assessed.verification.transparency?.problem,
       status,
     },
     req,

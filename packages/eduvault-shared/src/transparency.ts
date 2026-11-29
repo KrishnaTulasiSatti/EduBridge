@@ -1,0 +1,189 @@
+import { canonicalJson } from './records';
+
+/**
+ * Transparency log (Model B), in the style of Certificate Transparency (RFC 6962 / RFC 9162).
+ *
+ * EduVault appends every trust-relevant event to an append-only Merkle tree and publishes a signed
+ * "tree head" (size + root hash). Partners such as EduBridge remember the last head they saw and ask for:
+ *  - a consistency proof: the new tree contains the old one unchanged (history was not rewritten);
+ *  - an inclusion proof: a given key certificate or marksheet is in the tree.
+ * EduVault can still misbehave, but it can no longer do so without leaving evidence.
+ *
+ * Leaves contain no times and no personal data: only IDs, public keys and hashes that a partner can
+ * rebuild from what it already holds.
+ */
+
+export type LogEntryData =
+  | { type: 'KEY_CERTIFIED'; institutionId: string; keyId: string; publicKey: string; custody: string; certificateSignature: string }
+  | { type: 'KEY_RETIRED'; institutionId: string; keyId: string; retiredAt: string }
+  | { type: 'MARKSHEET_ISSUED'; institutionId: string; keyId: string; documentId: string; documentHash: string }
+  | { type: 'MARKSHEET_REVOKED'; institutionId: string; documentId: string; documentHash: string };
+
+export type LogEntryType = LogEntryData['type'];
+
+export const LOG_ENTRY_LABELS: Record<LogEntryType, string> = {
+  KEY_CERTIFIED: 'Key certified',
+  KEY_RETIRED: 'Key retired',
+  MARKSHEET_ISSUED: 'Marksheet issued',
+  MARKSHEET_REVOKED: 'Marksheet revoked',
+};
+
+/** The part of a tree head that is signed. */
+export interface TreeHead {
+  schema: 'eduvault.tree-head/v1';
+  treeSize: number;
+  /** Hex SHA-256 Merkle root. The empty tree's root is SHA-256 of nothing. */
+  rootHash: string;
+  timestamp: string;
+}
+
+/** A tree head signed by the log key: Ed25519 over SHA-256(canonicalJson(head)). */
+export interface SignedTreeHead {
+  head: TreeHead;
+  signature: string;
+  /** Raw Ed25519 public key of the log (base64url). Partners remember it on first use. */
+  logPublicKey: string;
+}
+
+export interface LogEntryDTO {
+  index: number;
+  data: LogEntryData;
+  leafHash: string;
+  createdAt: string;
+}
+
+export interface InclusionProof {
+  leafIndex: number;
+  treeSize: number;
+  /** Hex hashes, from the leaf upwards. */
+  path: string[];
+}
+
+export interface ConsistencyProof {
+  first: number;
+  second: number;
+  path: string[];
+}
+
+/* ------------------------------------------------------------- Merkle tree */
+
+/** SHA-256 over bytes. Passed in, so this file works in Node and in the browser. */
+export type HashFn = (data: Uint8Array) => Uint8Array;
+
+const hexToBytes = (hex: string) => Uint8Array.from(hex.match(/.{2}/g) ?? [], (h) => parseInt(h, 16));
+const bytesToHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+const concat = (...parts: Uint8Array[]) => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+};
+
+/** Leaf hash = SHA-256(0x00 || canonical JSON of the entry). The 0x00 / 0x01 prefixes stop a leaf posing as a node. */
+export function leafHashOf(data: LogEntryData, hash: HashFn) {
+  return bytesToHex(hash(concat(new Uint8Array([0]), new TextEncoder().encode(canonicalJson(data)))));
+}
+
+const nodeHash = (hash: HashFn, left: string, right: string) => bytesToHex(hash(concat(new Uint8Array([1]), hexToBytes(left), hexToBytes(right))));
+
+/** Largest power of two strictly smaller than n (n >= 2). */
+const splitPoint = (n: number) => {
+  let k = 1;
+  while (k * 2 < n) k *= 2;
+  return k;
+};
+
+/** Merkle Tree Hash (RFC 6962 §2.1) over leaf hashes. */
+export function merkleRoot(leaves: string[], hash: HashFn): string {
+  if (leaves.length === 0) return bytesToHex(hash(new Uint8Array()));
+  if (leaves.length === 1) return leaves[0];
+  const k = splitPoint(leaves.length);
+  return nodeHash(hash, merkleRoot(leaves.slice(0, k), hash), merkleRoot(leaves.slice(k), hash));
+}
+
+/** Audit path for leaf m in the tree of these leaves (RFC 6962 §2.1.1). */
+export function inclusionPath(m: number, leaves: string[], hash: HashFn): string[] {
+  if (leaves.length <= 1) return [];
+  const k = splitPoint(leaves.length);
+  return m < k
+    ? [...inclusionPath(m, leaves.slice(0, k), hash), merkleRoot(leaves.slice(k), hash)]
+    : [...inclusionPath(m - k, leaves.slice(k), hash), merkleRoot(leaves.slice(0, k), hash)];
+}
+
+/** Consistency proof between the first m leaves and all leaves (RFC 6962 §2.1.2). */
+export function consistencyPath(m: number, leaves: string[], hash: HashFn): string[] {
+  const sub = (m: number, d: string[], whole: boolean): string[] => {
+    if (m === d.length) return whole ? [] : [merkleRoot(d, hash)];
+    const k = splitPoint(d.length);
+    return m <= k
+      ? [...sub(m, d.slice(0, k), whole), merkleRoot(d.slice(k), hash)]
+      : [...sub(m - k, d.slice(k), false), merkleRoot(d.slice(0, k), hash)];
+  };
+  if (m <= 0 || m >= leaves.length) return [];
+  return sub(m, leaves, true);
+}
+
+/** Checks an inclusion proof (RFC 9162 §2.1.3.2). */
+export function verifyInclusion(leafHash: string, proof: InclusionProof, rootHash: string, hash: HashFn): boolean {
+  const { leafIndex, treeSize, path } = proof;
+  if (!Number.isInteger(leafIndex) || !Number.isInteger(treeSize) || leafIndex < 0 || leafIndex >= treeSize) return false;
+  let fn = leafIndex;
+  let sn = treeSize - 1;
+  let r = leafHash;
+  for (const p of path) {
+    if (sn === 0) return false;
+    if (fn % 2 === 1 || fn === sn) {
+      r = nodeHash(hash, p, r);
+      if (fn % 2 === 0) {
+        while (fn % 2 === 0 && fn !== 0) {
+          fn >>= 1;
+          sn >>= 1;
+        }
+      }
+    } else {
+      r = nodeHash(hash, r, p);
+    }
+    fn >>= 1;
+    sn >>= 1;
+  }
+  return sn === 0 && r === rootHash;
+}
+
+/** Checks that the tree of size `second` extends the tree of size `first` (RFC 9162 §2.1.4.2). */
+export function verifyConsistency(first: number, second: number, firstHash: string, secondHash: string, path: string[], hash: HashFn): boolean {
+  if (!Number.isInteger(first) || !Number.isInteger(second) || first < 0 || first > second) return false;
+  if (first === second) return path.length === 0 && firstHash === secondHash;
+  if (first === 0) return true; // Every tree extends the empty tree.
+  if (path.length === 0) return false;
+  const isPow2 = (x: number) => (x & (x - 1)) === 0;
+  const p = isPow2(first) ? [firstHash, ...path] : [...path];
+  let fn = first - 1;
+  let sn = second - 1;
+  while (fn % 2 === 1) {
+    fn >>= 1;
+    sn >>= 1;
+  }
+  let fr = p[0];
+  let sr = p[0];
+  for (const c of p.slice(1)) {
+    if (sn === 0) return false;
+    if (fn % 2 === 1 || fn === sn) {
+      fr = nodeHash(hash, c, fr);
+      sr = nodeHash(hash, c, sr);
+      if (fn % 2 === 0) {
+        while (fn % 2 === 0 && fn !== 0) {
+          fn >>= 1;
+          sn >>= 1;
+        }
+      }
+    } else {
+      sr = nodeHash(hash, sr, c);
+    }
+    fn >>= 1;
+    sn >>= 1;
+  }
+  return fr === firstHash && sr === secondHash && sn === 0;
+}

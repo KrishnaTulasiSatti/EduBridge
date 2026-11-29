@@ -281,6 +281,26 @@ export const KEY_PIN_LABELS: Record<KeyPinState, string> = {
   BLOCKED: 'Blocked',
 };
 
+/** Result of checking EduVault's transparency log for one imported marksheet. */
+export interface TransparencyCheck {
+  /** Size of the log tree the proofs were checked against. */
+  treeSize: number;
+  keyLogged: boolean;
+  documentLogged: boolean;
+  /** Set when something is wrong: the log changed its history or key, or an entry is missing. */
+  problem?: 'BAD_SIGNATURE' | 'LOG_KEY_CHANGED' | 'SHRUNK' | 'FORKED' | 'NOT_LOGGED';
+}
+
+/** EduBridge's record of the last EduVault log state it accepted. */
+export interface LogWitnessDTO {
+  logPublicKey?: string;
+  treeSize?: number;
+  rootHash?: string;
+  headTimestamp?: string;
+  checkedAt?: string;
+  alarm?: { at: string; reason: NonNullable<TransparencyCheck['problem']>; detail: string; seenTreeSize?: number };
+}
+
 export const TRUSTED_KEY_STATUSES = ['TRUSTED', 'PENDING', 'BLOCKED'] as const;
 export type TrustedKeyStatus = (typeof TRUSTED_KEY_STATUSES)[number];
 
@@ -342,6 +362,8 @@ export interface DocumentVerificationDTO {
   keyPin?: KeyPinState;
   /** Plain explanation when the key check did not pass. */
   keyNote?: string;
+  /** Model B: what EduBridge found in EduVault's public transparency log. Missing when the check is switched off. */
+  transparency?: TransparencyCheck;
   checks: VerificationCheck[];
   summary: string;
   marksheet: {

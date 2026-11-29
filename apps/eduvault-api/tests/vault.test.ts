@@ -1,13 +1,23 @@
 import crypto from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { canonicalJson, keyRegistrationMessage, type IssuerRegistryEntry, type RedeemResponse } from '@eduvault/shared';
+import {
+  canonicalJson,
+  keyRegistrationMessage,
+  leafHashOf,
+  verifyConsistency,
+  verifyInclusion,
+  type IssuerRegistryEntry,
+  type RedeemResponse,
+  type SignedTreeHead,
+} from '@eduvault/shared';
 import { createApp } from '../src/app';
 import { connectDB, disconnectDB } from '../src/config/db';
 import { env } from '../src/config/env';
 import { AuditLog } from '../src/modules/audit/audit.model';
 import { Institution } from '../src/modules/institutions/institution.model';
 import { migrateLegacyKeys } from '../src/modules/institutions/signingKeys.service';
+import { LogEntry, reconcileLog } from '../src/modules/transparency/log';
 import { testOutbox } from '../src/modules/mail/mailer';
 import { DEMO_PASSWORD, TEST_ROOT, collegeKeys, makeCertificate, rawPublicKey, seedDemoData, signHex, signText } from './fixtures';
 
@@ -61,9 +71,14 @@ let issuer: string;
 let student: string;
 let seededRecordId: string;
 
+let firstHead: SignedTreeHead;
+
 beforeAll(async () => {
   await connectDB('');
   await seedDemoData();
+  // The seeded key was certified directly in the database, so start-up catch-up logs it.
+  expect(await reconcileLog()).toBe(1);
+  firstHead = (await request(app).get('/api/log/sth')).body;
   [admin, issuer, student] = await Promise.all([login('admin@eduvault.test'), login('registrar@kvce.test'), login('student@edubridge.test')]);
   const list = await request(app).get('/api/issuer/students').set('Authorization', issuer);
   seededRecordId = list.body.items.find((r: { rollNumber: string }) => r.rollNumber === '21KV1A0542').id;
@@ -192,6 +207,8 @@ describe('college-held signing keys', () => {
       city: 'Guntur',
       state: 'Andhra Pradesh',
       status: 'ACTIVE',
+      createdAt: new Date(),
+      updatedAt: new Date(),
       signingKeys: [{ keyId: 'OLD-1', algorithm: 'Ed25519', publicKeyPem: pem, encryptedPrivateKey: 'v1.secret', fingerprint: 'AAAA', createdAt: new Date() }],
     });
     expect(await migrateLegacyKeys()).toBe(1);
@@ -378,6 +395,7 @@ describe('issuing and signatures', () => {
     const reg = await request(app).get('/api/registry/issuers');
     expect(JSON.stringify(reg.body)).not.toMatch(/PRIVATE|encryptedPrivateKey/);
     const list = await request(app).get('/api/admin/institutions').set('Authorization', admin);
+    expect(list.status).toBe(200);
     expect(JSON.stringify(list.body)).not.toMatch(/PRIVATE|encryptedPrivateKey/);
     const keys = await request(app).get('/api/admin/keys').set('Authorization', admin);
     expect(JSON.stringify(keys.body)).not.toMatch(/PRIVATE KEY|encryptedPrivateKey|encryptedSecretKey|secretKey/);
@@ -523,5 +541,51 @@ describe('partner enrolment check', () => {
   it('requires partner credentials and a registered institution', async () => {
     expect((await check({ institutionId: 'x', rollNumber: '1' }, `Basic ${Buffer.from('edubridge:wrong').toString('base64')}`)).status).toBe(401);
     expect((await check({ institutionId: '64b000000000000000000000', rollNumber: '21KV1A0542' })).status).toBe(404);
+  });
+});
+
+describe('transparency log (Model B)', () => {
+  const H = (d: Uint8Array) => new Uint8Array(crypto.createHash('sha256').update(d).digest());
+
+  it('publishes a signed tree head', async () => {
+    const { body } = await request(app).get('/api/log/sth');
+    const sth = body as SignedTreeHead;
+    expect(sth.head.treeSize).toBeGreaterThan(firstHead.head.treeSize);
+    const digest = crypto.createHash('sha256').update(canonicalJson(sth.head)).digest();
+    const pub = crypto.createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: sth.logPublicKey }, format: 'jwk' });
+    expect(crypto.verify(null, digest, pub, Buffer.from(sth.signature, 'base64'))).toBe(true);
+    expect(sth.logPublicKey).toBe(firstHead.logPublicKey);
+  });
+
+  it('logs certificates, retirements, issues and revocations, and nothing is missing', async () => {
+    const { body } = await request(app).get('/api/log/entries?limit=200');
+    const types = body.items.map((e: { data: { type: string } }) => e.data.type);
+    for (const t of ['KEY_CERTIFIED', 'KEY_RETIRED', 'MARKSHEET_ISSUED', 'MARKSHEET_REVOKED']) expect(types).toContain(t);
+    expect(body.items.map((e: { index: number }) => e.index)).toEqual(body.items.map((_: unknown, i: number) => i));
+    expect(await reconcileLog()).toBe(0);
+  });
+
+  it('proves an issued marksheet is in the log, as a partner would check it', async () => {
+    const m = (await request(app).get('/api/issuer/marksheets?status=REVOKED').set('Authorization', issuer)).body.items[0];
+    const leaf = leafHashOf(
+      { type: 'MARKSHEET_ISSUED', institutionId: m.institution.id, keyId: m.signature.keyId, documentId: m.documentId, documentHash: m.signature.documentHash },
+      H,
+    );
+    const sth = (await request(app).get('/api/log/sth')).body as SignedTreeHead;
+    const proof = (await request(app).get(`/api/log/proof/inclusion?leafHash=${leaf}&treeSize=${sth.head.treeSize}`)).body;
+    expect(verifyInclusion(leaf, proof, sth.head.rootHash, H)).toBe(true);
+    expect((await request(app).get(`/api/log/proof/inclusion?leafHash=${'0'.repeat(64)}`)).status).toBe(404);
+    expect((await request(app).get('/api/log/proof/inclusion?leafHash=nothex')).status).toBe(400);
+  });
+
+  it('proves the log only grew since the first tree head', async () => {
+    const sth = (await request(app).get('/api/log/sth')).body as SignedTreeHead;
+    const { body } = await request(app).get(`/api/log/proof/consistency?first=${firstHead.head.treeSize}&second=${sth.head.treeSize}`);
+    expect(verifyConsistency(firstHead.head.treeSize, sth.head.treeSize, firstHead.head.rootHash, sth.head.rootHash, body.path, H)).toBe(true);
+  });
+
+  it('entries cannot be changed or removed', async () => {
+    await expect(LogEntry.updateOne({ index: 0 }, { $set: { leafHash: 'x' } })).rejects.toThrow(/immutable/);
+    await expect(LogEntry.deleteOne({ index: 0 })).rejects.toThrow(/immutable/);
   });
 });

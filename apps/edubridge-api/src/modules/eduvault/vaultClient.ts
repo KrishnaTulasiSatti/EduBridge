@@ -1,4 +1,7 @@
 import type {
+  ConsistencyProof,
+  InclusionProof,
+  SignedTreeHead,
   AccessRequestInput,
   AccessRequestResponse,
   EnrolmentCheckInput,
@@ -65,6 +68,16 @@ export const vaultClient = {
   /** Every institution registered with EduVault (used to check a college is registered). */
   listIssuers() {
     return call<{ items: IssuerRegistryEntry[] }>('/api/registry/issuers');
+  },
+  /* Transparency log (Model B). Public, like the registry. */
+  getTreeHead() {
+    return call<SignedTreeHead>('/api/log/sth');
+  },
+  inclusionProof(leafHash: string, treeSize: number) {
+    return call<InclusionProof>(`/api/log/proof/inclusion?leafHash=${leafHash}&treeSize=${treeSize}`);
+  },
+  consistencyProof(first: number, second: number) {
+    return call<ConsistencyProof>(`/api/log/proof/consistency?first=${first}&second=${second}`);
   },
   getIssuer(institutionId: string) {
     return call<IssuerRegistryEntry>(`/api/registry/issuers/${encodeURIComponent(institutionId)}`);

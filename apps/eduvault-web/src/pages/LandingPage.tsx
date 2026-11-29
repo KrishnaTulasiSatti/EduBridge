@@ -106,7 +106,12 @@ export default function LandingPage() {
             <h2 className="font-display text-[24px] font-medium">Who can issue</h2>
             <p className="mt-3 leading-relaxed text-muted-foreground">
               Each approved institution makes its own signing key. The EduVault administrator certifies it with an offline root key, and
-              the public keys are listed in an open registry so that any service can check a signature.
+              the public keys are listed in an open registry so that any service can check a signature. Every certificate and issued
+              marksheet is also recorded in a{' '}
+              <Link to="/log" className="text-primary-ink underline-offset-4 hover:underline">
+                public log
+              </Link>{' '}
+              that can only grow.
             </p>
           </div>
         </section>

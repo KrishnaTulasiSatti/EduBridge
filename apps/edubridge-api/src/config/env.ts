@@ -15,6 +15,8 @@ const envSchema = z.object({
   EDUVAULT_CLIENT_SECRET: z.string().optional().default(''),
   /** EduVault's root public key (raw Ed25519, base64url). Kept here, not fetched from EduVault, so EduVault alone cannot change it. */
   EDUVAULT_ROOT_PUBLIC_KEY: z.string().trim().optional().default(''),
+  /** Model B: check EduVault's public transparency log on every import ('on') or skip it ('off'). */
+  EDUVAULT_TRANSPARENCY_LOG: z.enum(['on', 'off']).default('on'),
   /** PAN Registry (simulation) used to verify sponsors' PAN with an OTP. */
   PAN_REGISTRY_URL: z.string().url().default('http://localhost:5200'),
   PAN_REGISTRY_CLIENT_ID: z.string().default('edubridge'),

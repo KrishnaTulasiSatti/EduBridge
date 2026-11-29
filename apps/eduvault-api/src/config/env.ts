@@ -25,6 +25,12 @@ const envSchema = z.object({
     .or(z.literal(''))
     .default(''),
 
+  /**
+   * Seed (32 bytes, base64url) of the key that signs transparency-log tree heads. It cannot sign
+   * marksheets or certificates. If empty, one is created and kept in the database.
+   */
+  LOG_SIGNING_KEY: z.string().trim().regex(/^[A-Za-z0-9_-]{43}$/).or(z.literal('')).default(''),
+
   /** The EduBridge platform, registered as a partner that may request documents. */
   EDUBRIDGE_CLIENT_ID: z.string().min(3).default('edubridge'),
   EDUBRIDGE_CLIENT_SECRET: z.string().min(32, 'EDUBRIDGE_CLIENT_SECRET must be at least 32 characters'),
