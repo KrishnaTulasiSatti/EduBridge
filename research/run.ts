@@ -9,12 +9,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { MODELS, MODEL_NAMES, type Model } from './lib/models';
+import { runLive } from './live';
+import { liveSection } from './liveReport';
 import { runCrypto, runMerkle } from './perf';
 import { runSecurity, type Outcome, type SecurityRow } from './security';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const OUT = path.join(ROOT, 'research/results');
 const quick = process.argv.includes('quick');
+/** `offline` skips the live public-network experiment. */
+const offline = process.argv.includes('offline');
 
 const csv = (rows: Record<string, unknown>[]) => {
   const cols = Object.keys(rows[0]);
@@ -42,14 +46,14 @@ const SHORT: Record<Outcome, string> = {
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   const started = new Date();
-  console.log('1/3  Security matrix (real EduBridge verification code)…');
+  console.log('1/4  Security matrix (real EduBridge verification code)…');
   const sec = await runSecurity(quick ? 5 : 50);
 
-  console.log('2/3  Speed: crypto and Merkle proofs…');
+  console.log('2/4  Speed: crypto and Merkle proofs…');
   const cryptoRows = runCrypto();
   const merkleRows = runMerkle(quick ? [100, 1_000, 10_000] : [100, 1_000, 10_000, 100_000]);
 
-  console.log('3/3  Gas on the EVM (Hardhat)…');
+  console.log('3/4  Gas on the EVM (Hardhat)…');
   const gasFile = path.join(OUT, 'gas.json');
   execFileSync(process.execPath, [path.join(ROOT, 'node_modules/hardhat/internal/cli/bootstrap.js'), 'run', 'scripts/bench-gas.js'], {
     cwd: path.join(ROOT, 'apps/chain'),
@@ -57,6 +61,11 @@ async function main() {
     stdio: ['ignore', 'ignore', 'inherit'],
   });
   const gas = JSON.parse(fs.readFileSync(gasFile, 'utf8'));
+
+  console.log(offline ? '4/4  Live network: skipped (offline)' : '4/4  Live network: Sepolia + deployed EduVault (read-only)…');
+  const live = offline ? null : await runLive(quick ? 5 : 20);
+  if (live) fs.writeFileSync(path.join(OUT, 'live.json'), JSON.stringify(live, null, 2));
+  if (live && !live.available) console.log(`     live experiment not available: ${live.reason}`);
 
   /* ------------------------------------------------------ Cost model */
   const batches = [1, 10, 100, 1000];
@@ -229,6 +238,7 @@ ${md(
   ]),
 )}
 
+${liveSection(live, gas, { md, f, int })}
 ## Limits of these experiments
 
 - Attacks run in a simulation that uses the real verification code, not against the live deployment.

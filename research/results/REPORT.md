@@ -65,20 +65,20 @@ zero-latency simulated network, so real latency adds roughly one round trip per 
 
 | Design | Median (ms) | 95th percentile (ms) | Network requests |
 | --- | --- | --- | --- |
-| **0** | 0.593 | 1.78 | 1 |
-| **A** | 7.13 | 9.64 | 1 |
-| **B** | 12.50 | 14.82 | 5 |
-| **C** | 13.25 | 16.24 | 10 |
+| **0** | 1.83 | 2.87 | 1 |
+| **A** | 16.41 | 32.42 | 1 |
+| **B** | 32.64 | 49.88 | 5 |
+| **C** | 31.98 | 47.45 | 10 |
 
 ### Cryptographic operations
 
 | Operation | Median (ms) | 95th percentile (ms) |
 | --- | --- | --- |
-| SHA-256 of a 300 KB marksheet PDF | 0.2360 | 0.6041 |
-| SHA-256 of the canonical record | 0.0019 | 0.0042 |
-| Ed25519 sign (college issues) | 0.0500 | 0.1143 |
-| Ed25519 verify (one signature) | 0.1319 | 0.3326 |
-| Model A check: certificate + marksheet signature | 0.2739 | 0.6672 |
+| SHA-256 of a 300 KB marksheet PDF | 0.7257 | 1.20 |
+| SHA-256 of the canonical record | 0.0061 | 0.0126 |
+| Ed25519 sign (college issues) | 0.1520 | 0.3123 |
+| Ed25519 verify (one signature) | 0.4049 | 0.7467 |
+| Model A check: certificate + marksheet signature | 0.8177 | 1.57 |
 
 ### Transparency log growth
 
@@ -88,19 +88,19 @@ hashes are kept; each proof then needs about log₂(n) new hashes). Verifying is
 
 | Log entries | Root (ms) | Inclusion proof without cache: make (ms) | verify (ms) | size (hashes / bytes) | Consistency proof without cache: make (ms) | verify (ms) | size (hashes) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 100 | 1.55 | 2.11 | 0.0828 | 7 / 224 | 1.09 | 0.1309 | 7 |
-| 1,000 | 13.79 | 20.33 | 0.1436 | 10 / 320 | 19.34 | 0.1730 | 9 |
-| 10,000 | 169 | 149 | 0.1660 | 14 / 448 | 196 | 0.2863 | 12 |
-| 100,000 | 1648 | 1947 | 0.2076 | 17 / 544 | 1680 | 0.1916 | 14 |
+| 100 | 4.62 | 3.46 | 0.2268 | 7 / 224 | 3.38 | 0.2635 | 7 |
+| 1,000 | 40.26 | 40.07 | 0.3280 | 10 / 320 | 40.32 | 0.4240 | 9 |
+| 10,000 | 405 | 426 | 0.4664 | 14 / 448 | 405 | 0.4950 | 12 |
+| 100,000 | 4036 | 4070 | 0.5615 | 17 / 544 | 4075 | 0.5941 | 14 |
 
 **With EduVault's sub-tree cache** (what the running server does):
 
 | Log entries | Inclusion proof: make (ms) | Consistency proof: make (ms) | New tree head after one append (ms) | Speed-up for inclusion proofs |
 | --- | --- | --- | --- | --- |
-| 100 | 0.0209 | 0.0136 | 0.0688 | 101× |
-| 1,000 | 0.0435 | 0.0675 | 0.0720 | 467× |
-| 10,000 | 0.0801 | 0.1109 | 0.3082 | 1,857× |
-| 100,000 | 0.0425 | 0.0414 | 0.1465 | 45,821× |
+| 100 | 0.0421 | 0.0417 | 0.1876 | 82× |
+| 1,000 | 0.1336 | 0.1398 | 0.1875 | 300× |
+| 10,000 | 0.1122 | 0.1033 | 0.2926 | 3,794× |
+| 100,000 | 0.1370 | 0.1357 | 0.3133 | 29,710× |
 
 ## 3. Blockchain cost
 
@@ -110,25 +110,25 @@ stores every marksheet hash on chain (`apps/chain/contracts/bench/NaivePerDocume
 | Item | Gas |
 | --- | --- |
 | Deploy EduVaultAnchor | 338,493 |
-| One anchor (first / later) | 90,886 / 76,187 |
+| One anchor (first / later) | 90,886 / 76,186 |
 | Naive: one marksheet per transaction | 44,122 |
 | Naive: revoke one marksheet | 44,105 |
-| Naive: batch of 10, per marksheet | 25,024 |
-| Naive: batch of 100, per marksheet | 23,061 |
+| Naive: batch of 10, per marksheet | 25,025 |
+| Naive: batch of 100, per marksheet | 23,060 |
 | Naive: batch of 500, per marksheet | 22,886 |
 
 ### Gas per marksheet
 
 | Marksheets per anchor / batch | Naive, one tx each | Naive, batched | Anchoring (this project) | Anchoring saves vs naive batched |
 | --- | --- | --- | --- | --- |
-| 1 | 44,122 | 44,122 | 76,187 | -72.7% |
-| 10 | 44,122 | 25,024 | 7,619 | 69.6% |
-| 100 | 44,122 | 23,061 | 762 | 96.7% |
+| 1 | 44,122 | 44,122 | 76,186 | -72.7% |
+| 10 | 44,122 | 25,025 | 7,619 | 69.6% |
+| 100 | 44,122 | 23,060 | 762 | 96.7% |
 | 1,000 | 44,122 | 22,886 | 76 | 99.7% |
 
 Revocations and key changes are free with anchoring (they are log entries); the naive design pays about 44,105 gas each.
 Anchoring cost is capped by time, not by volume: at one anchor every 5 minutes it is at most 288 anchors
-(21,941,856 gas) per day, however many marksheets are issued.
+(21,941,568 gas) per day, however many marksheets are issued.
 
 ### Native-coin cost per 1,000 marksheets (gas price scenarios)
 
@@ -136,10 +136,55 @@ Cost = gas × gas price. Multiply by the coin's market price for money. Gas pric
 
 | Marksheets per batch | Naive one tx each @ 1 gwei | Naive one tx each @ 30 gwei | Naive one tx each @ 100 gwei | Anchoring @ 1 gwei | Anchoring @ 30 gwei | Anchoring @ 100 gwei |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 0.0441 | 1.3237 | 4.4122 | 0.076187 | 2.285610 | 7.618700 |
-| 10 | 0.0441 | 1.3237 | 4.4122 | 0.007619 | 0.228561 | 0.761870 |
-| 100 | 0.0441 | 1.3237 | 4.4122 | 0.000762 | 0.022856 | 0.076187 |
+| 1 | 0.0441 | 1.3237 | 4.4122 | 0.076186 | 2.285580 | 7.618600 |
+| 10 | 0.0441 | 1.3237 | 4.4122 | 0.007619 | 0.228558 | 0.761860 |
+| 100 | 0.0441 | 1.3237 | 4.4122 | 0.000762 | 0.022856 | 0.076186 |
 | 1,000 | 0.0441 | 1.3237 | 4.4122 | 0.000076 | 0.002286 | 0.007619 |
+
+## 4. Live public network (Ethereum Sepolia)
+
+The deployed system, measured over the internet: EduVault on Render (`https://eduvault-api-h0h9.onrender.com`) and the EduVaultAnchor
+contract `0x1Dd5dc64FfDA9E2632c103f79d77bd23b102901a` on Ethereum Sepolia (chain 11155111), read through the public RPC
+`https://ethereum-sepolia-rpc.publicnode.com`. Read-only: nothing was written. The live log had 2 entries.
+
+### Real anchors on the public chain
+
+| Anchor | Log entries | Block time (UTC) | Gas used | Fee (Sepolia ETH) | Transaction |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 2 | 2026-11-29 06:55:00 | 348,846 | 5.233e-12 | `0x2dd2ef8d520ce41b…` |
+
+| Item | Local EVM (Hardhat) | Public network (Ethereum Sepolia) |
+| --- | --- | --- |
+| Deploy EduVaultAnchor (gas) | 338,493 | 2,239,635 |
+| One anchor (gas) | 90,886 first / 76,186 later | 348,846 |
+
+The same contract costs more on Ethereum Sepolia because the public network applies newer, higher charges for writing new
+state. Batching therefore matters even more on a real network: at 348,846 gas per anchor, 100 marksheets
+per anchor cost about 3,488 gas each.
+
+### Latency of each network request (median of 20)
+
+| Request | Median (ms) | 95th percentile (ms) |
+| --- | --- | --- |
+| EduVault: registry entry (GET /api/registry/issuers/:id) | 146 | 221 |
+| EduVault: signed tree head (GET /api/log/sth) | 136 | 450 |
+| EduVault: inclusion proof | 133 | 224 |
+| EduVault: consistency proof | 158 | 294 |
+| Sepolia RPC: anchorCount() | 165 | 302 |
+| Sepolia RPC: anchorAt(i) | 171 | 253 |
+
+### End-to-end verification over the internet
+
+The exact network requests each design makes for one live marksheet, in EduBridge's order, with every signature and proof verified.
+
+| Design | Network requests | Median (ms) | 95th percentile (ms) | All proofs valid |
+| --- | --- | --- | --- | --- |
+| **A** | 1 | 134 | 230 | yes |
+| **B** | 4 | 433 | 508 | yes |
+| **C** | 8 | 1106 | 1364 | yes |
+
+Network round trips dominate: the cryptography itself takes well under 1 ms (section 2). Design C's extra time comes from
+reading anchors from the public chain. EduBridge only reads anchors, so a slow chain never delays EduVault's writes.
 
 ## Limits of these experiments
 

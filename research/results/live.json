@@ -1,0 +1,94 @@
+{
+  "available": true,
+  "network": {
+    "name": "Ethereum Sepolia",
+    "chainId": 11155111,
+    "rpc": "https://ethereum-sepolia-rpc.publicnode.com",
+    "contract": "0x1Dd5dc64FfDA9E2632c103f79d77bd23b102901a",
+    "eduvault": "https://eduvault-api-h0h9.onrender.com"
+  },
+  "anchors": [
+    {
+      "index": 0,
+      "treeSize": 2,
+      "timestamp": "2026-11-29T06:55:00.000Z",
+      "txHash": "0x2dd2ef8d520ce41b8f18ff987b458f79feb23352c84ff699fe64591106a43189",
+      "gasUsed": 348846,
+      "feeEth": 5.23269e-12,
+      "block": 12235225
+    }
+  ],
+  "requests": [
+    {
+      "request": "EduVault: registry entry (GET /api/registry/issuers/:id)",
+      "medianMs": 145.78770000000077,
+      "p95Ms": 220.5222000000067,
+      "n": 20
+    },
+    {
+      "request": "EduVault: signed tree head (GET /api/log/sth)",
+      "medianMs": 135.57069999999658,
+      "p95Ms": 450.24409999999625,
+      "n": 20
+    },
+    {
+      "request": "EduVault: inclusion proof",
+      "medianMs": 133.30400000000373,
+      "p95Ms": 224.01849999999104,
+      "n": 20
+    },
+    {
+      "request": "EduVault: consistency proof",
+      "medianMs": 157.53190000000177,
+      "p95Ms": 294.31769999998505,
+      "n": 20
+    },
+    {
+      "request": "Sepolia RPC: anchorCount()",
+      "medianMs": 165.30379999999423,
+      "p95Ms": 301.9081999999762,
+      "n": 20
+    },
+    {
+      "request": "Sepolia RPC: anchorAt(i)",
+      "medianMs": 171.12749999997322,
+      "p95Ms": 253.1020000000135,
+      "n": 20
+    }
+  ],
+  "endToEnd": [
+    {
+      "model": "A",
+      "requests": 1,
+      "proofsValid": true,
+      "medianMs": 133.800900000002,
+      "p95Ms": 229.69029999998747,
+      "n": 20
+    },
+    {
+      "model": "B",
+      "requests": 4,
+      "proofsValid": true,
+      "medianMs": 432.6294999999809,
+      "p95Ms": 507.74969999998575,
+      "n": 20
+    },
+    {
+      "model": "C",
+      "requests": 8,
+      "proofsValid": true,
+      "medianMs": 1105.8852999999945,
+      "p95Ms": 1364.482399999979,
+      "n": 20
+    }
+  ],
+  "log": {
+    "treeSize": 2,
+    "entries": 2
+  },
+  "deployment": {
+    "gasUsed": 2239635,
+    "txHash": "0xf94cdae3c28774c51027dd47e62fe5674bcc7c1771513c9bd1e738ce5d75a3d2",
+    "block": 12235200
+  }
+}

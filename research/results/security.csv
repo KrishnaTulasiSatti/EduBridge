@@ -1,81 +1,81 @@
 id,kind,title,attacker,model,status,outcome,note,calls,ms
-H1,honest,Genuine marksheet,none,0,VERIFIED,Accepted,,1,1.521
-H1,honest,Genuine marksheet,none,A,VERIFIED,Accepted,,1,8.407
-H1,honest,Genuine marksheet,none,B,VERIFIED,Accepted,,5,17.189
-H1,honest,Genuine marksheet,none,C,VERIFIED,Accepted,,10,15.831
-H2,honest,Genuine marksheet issued minutes ago (not anchored yet),none,0,VERIFIED,Accepted,,1,0.877
-H2,honest,Genuine marksheet issued minutes ago (not anchored yet),none,A,VERIFIED,Accepted,,1,9.704
-H2,honest,Genuine marksheet issued minutes ago (not anchored yet),none,B,VERIFIED,Accepted,,5,17.278
-H2,honest,Genuine marksheet issued minutes ago (not anchored yet),none,C,VERIFIED,Accepted,,10,15.182
-H3,honest,Genuine marksheet from a college EduBridge has not seen before,none,0,VERIFIED,Accepted,,1,0.586
-H3,honest,Genuine marksheet from a college EduBridge has not seen before,none,A,VERIFIED,Accepted,,1,12.132
-H3,honest,Genuine marksheet from a college EduBridge has not seen before,none,B,VERIFIED,Accepted,,4,20.846
-H3,honest,Genuine marksheet from a college EduBridge has not seen before,none,C,VERIFIED,Accepted,,8,21.72
-H4,honest,Genuine marksheet after the college rotated its key,none,0,VERIFIED,Accepted,,1,1.96
-H4,honest,Genuine marksheet after the college rotated its key,none,A,REVIEW_REQUIRED,False alarm,The college has started using a new signing key. An EduBridge admin must approve it.,1,15.125
-H4,honest,Genuine marksheet after the college rotated its key,none,B,REVIEW_REQUIRED,False alarm,The college has started using a new signing key. An EduBridge admin must approve it.,5,23.709
-H4,honest,Genuine marksheet after the college rotated its key,none,C,REVIEW_REQUIRED,False alarm,The college has started using a new signing key. An EduBridge admin must approve it.,10,28.944
-T1,attack,Marks changed after signing,Student or anyone in transit,0,REJECTED,Blocked,signature,1,0.534
-T1,attack,Marks changed after signing,Student or anyone in transit,A,REJECTED,Blocked,signature or file does not match,1,7.77
-T1,attack,Marks changed after signing,Student or anyone in transit,B,REJECTED,Blocked,signature or file does not match,5,13.151
-T1,attack,Marks changed after signing,Student or anyone in transit,C,REJECTED,Blocked,signature or file does not match,9,11.275
-T2,attack,Marksheet PDF swapped,Student or anyone in transit,0,REJECTED,Blocked,signature,1,0.646
-T2,attack,Marksheet PDF swapped,Student or anyone in transit,A,REJECTED,Blocked,signature or file does not match,1,8.682
-T2,attack,Marksheet PDF swapped,Student or anyone in transit,B,REJECTED,Blocked,signature or file does not match,5,14.025
-T2,attack,Marksheet PDF swapped,Student or anyone in transit,C,REJECTED,Blocked,signature or file does not match,9,15.892
-T3,attack,Marksheet forged with the attacker’s own key,Outsider,0,REJECTED,Blocked,signature,1,0.583
-T3,attack,Marksheet forged with the attacker’s own key,Outsider,A,REJECTED,Blocked,signature or file does not match,1,5.437
-T3,attack,Marksheet forged with the attacker’s own key,Outsider,B,REJECTED,Blocked,signature or file does not match,5,14.612
-T3,attack,Marksheet forged with the attacker’s own key,Outsider,C,REJECTED,Blocked,signature or file does not match,5,14.006
-T4,attack,Fake college added to the registry,EduVault insider or server breach,0,VERIFIED,Undetected,,1,0.788
-T4,attack,Fake college added to the registry,EduVault insider or server breach,A,REVIEW_REQUIRED,Flagged,The college’s signing key has no certificate from EduVault’s root key yet.,1,0.961
-T4,attack,Fake college added to the registry,EduVault insider or server breach,B,REVIEW_REQUIRED,Flagged,The college’s signing key has no certificate from EduVault’s root key yet.,1,0.838
-T4,attack,Fake college added to the registry,EduVault insider or server breach,C,REVIEW_REQUIRED,Flagged,The college’s signing key has no certificate from EduVault’s root key yet.,1,1.838
-T5,attack,A real college’s public key swapped in the registry,EduVault insider or server breach,0,VERIFIED,Undetected,,1,0.675
-T5,attack,A real college’s public key swapped in the registry,EduVault insider or server breach,A,REJECTED,Blocked,signature or file does not match,1,9.204
-T5,attack,A real college’s public key swapped in the registry,EduVault insider or server breach,B,REJECTED,Blocked,signature or file does not match,5,15.537
-T5,attack,A real college’s public key swapped in the registry,EduVault insider or server breach,C,REJECTED,Blocked,signature or file does not match,10,11.644
-T6,attack,Attacker key certified with a self-made root key,EduVault insider or server breach,0,VERIFIED,Undetected,,1,0.655
-T6,attack,Attacker key certified with a self-made root key,EduVault insider or server breach,A,REJECTED,Blocked,"The certificate of the signing key is not signed by EduVault’s root key, or does not match the key. The registry may have been changed.",1,1.175
-T6,attack,Attacker key certified with a self-made root key,EduVault insider or server breach,B,REJECTED,Blocked,"The certificate of the signing key is not signed by EduVault’s root key, or does not match the key. The registry may have been changed.",1,1.183
-T6,attack,Attacker key certified with a self-made root key,EduVault insider or server breach,C,REJECTED,Blocked,"The certificate of the signing key is not signed by EduVault’s root key, or does not match the key. The registry may have been changed.",1,1.25
-T7,attack,Server database and key-encryption secret stolen,Server breach (the original design kept college private keys on the server),0,VERIFIED,Undetected,,1,0.524
-T7,attack,Server database and key-encryption secret stolen,Server breach (the original design kept college private keys on the server),A,REJECTED,Blocked,signature or file does not match,1,5.613
-T7,attack,Server database and key-encryption secret stolen,Server breach (the original design kept college private keys on the server),B,REJECTED,Blocked,signature or file does not match,5,16.342
-T7,attack,Server database and key-encryption secret stolen,Server breach (the original design kept college private keys on the server),C,REJECTED,Blocked,signature or file does not match,5,13.356
-T8,attack,Stolen root key: new key for a college EduBridge already knows,Root key thief who also controls EduVault,0,VERIFIED,Undetected,,1,0.645
-T8,attack,Stolen root key: new key for a college EduBridge already knows,Root key thief who also controls EduVault,A,REVIEW_REQUIRED,Flagged,The college has started using a new signing key. An EduBridge admin must approve it.,1,15.378
-T8,attack,Stolen root key: new key for a college EduBridge already knows,Root key thief who also controls EduVault,B,REVIEW_REQUIRED,Flagged,The college has started using a new signing key. An EduBridge admin must approve it.,5,19.669
-T8,attack,Stolen root key: new key for a college EduBridge already knows,Root key thief who also controls EduVault,C,REVIEW_REQUIRED,Flagged,The college has started using a new signing key. An EduBridge admin must approve it.,10,19.312
-T9,attack,Stolen root key: college EduBridge has never seen,Root key thief who also controls EduVault,0,VERIFIED,Undetected,,1,0.995
-T9,attack,Stolen root key: college EduBridge has never seen,Root key thief who also controls EduVault,A,VERIFIED,Undetected,,1,14.923
-T9,attack,Stolen root key: college EduBridge has never seen,Root key thief who also controls EduVault,B,VERIFIED,"Accepted, publicly logged",,4,19.012
-T9,attack,Stolen root key: college EduBridge has never seen,Root key thief who also controls EduVault,C,VERIFIED,"Accepted, publicly logged",,8,29.494
-T10,attack,Stolen active college key used through a compromised EduVault,College key thief who also controls EduVault,0,VERIFIED,Undetected,,1,0.555
-T10,attack,Stolen active college key used through a compromised EduVault,College key thief who also controls EduVault,A,VERIFIED,Undetected,,1,7.005
-T10,attack,Stolen active college key used through a compromised EduVault,College key thief who also controls EduVault,B,VERIFIED,"Accepted, publicly logged",,5,15.039
-T10,attack,Stolen active college key used through a compromised EduVault,College key thief who also controls EduVault,C,VERIFIED,"Accepted, publicly logged",,10,13.419
-T11,attack,"Stolen retired key, marksheet backdated to before retirement",Retired-key thief who also controls EduVault,0,VERIFIED,Undetected,,1,1.161
-T11,attack,"Stolen retired key, marksheet backdated to before retirement",Retired-key thief who also controls EduVault,A,VERIFIED,Undetected,,1,8.156
-T11,attack,"Stolen retired key, marksheet backdated to before retirement",Retired-key thief who also controls EduVault,B,VERIFIED,"Accepted, publicly logged",,5,15.795
-T11,attack,"Stolen retired key, marksheet backdated to before retirement",Retired-key thief who also controls EduVault,C,REVIEW_REQUIRED,Flagged,"The marksheet claims an issue date, but it was not in the blockchain anchor made soon after that date. It may have been backdated.",11,24.232
-T12,attack,"Same as T11, but the forgery is kept out of the log",Retired-key thief who also controls EduVault,0,VERIFIED,Undetected,,1,1.041
-T12,attack,"Same as T11, but the forgery is kept out of the log",Retired-key thief who also controls EduVault,A,VERIFIED,Undetected,,1,12.322
-T12,attack,"Same as T11, but the forgery is kept out of the log",Retired-key thief who also controls EduVault,B,REVIEW_REQUIRED,Flagged,The college key or this marksheet is not in EduVault’s public log.,5,20.54
-T12,attack,"Same as T11, but the forgery is kept out of the log",Retired-key thief who also controls EduVault,C,REVIEW_REQUIRED,Flagged,The college key or this marksheet is not in EduVault’s public log.,5,18.707
-T13,attack,Revoked marksheet served as still valid,EduVault insider or server breach,0,VERIFIED,Undetected,,1,0.66
-T13,attack,Revoked marksheet served as still valid,EduVault insider or server breach,A,VERIFIED,Undetected,,1,4.715
-T13,attack,Revoked marksheet served as still valid,EduVault insider or server breach,B,VERIFIED,"Accepted, publicly logged",,5,13.121
-T13,attack,Revoked marksheet served as still valid,EduVault insider or server breach,C,VERIFIED,"Accepted, publicly logged",,9,12.427
-T14,attack,Log history rewritten after EduBridge saw it,EduVault insider or server breach,0,VERIFIED,Undetected,,1,0.523
-T14,attack,Log history rewritten after EduBridge saw it,EduVault insider or server breach,A,VERIFIED,Undetected,,1,6.732
-T14,attack,Log history rewritten after EduBridge saw it,EduVault insider or server breach,B,REVIEW_REQUIRED,Flagged,EduVault’s public log no longer contains the history EduBridge saw before. It was rewritten.,3,15.651
-T14,attack,Log history rewritten after EduBridge saw it,EduVault insider or server breach,C,REVIEW_REQUIRED,Flagged,EduVault’s public log no longer contains the history EduBridge saw before. It was rewritten.,3,15.649
-T15,attack,Rewritten log shown to a partner that joins later,EduVault insider or server breach,0,VERIFIED,Undetected,,1,0.615
-T15,attack,Rewritten log shown to a partner that joins later,EduVault insider or server breach,A,VERIFIED,Undetected,,1,16.437
-T15,attack,Rewritten log shown to a partner that joins later,EduVault insider or server breach,B,VERIFIED,Undetected,,4,24.629
-T15,attack,Rewritten log shown to a partner that joins later,EduVault insider or server breach,C,REVIEW_REQUIRED,Flagged,EduVault’s log does not match the version anchored on the blockchain. Its history was changed.,7,19.679
-T16,attack,Log rolled back to hide a revocation EduBridge had seen,EduVault insider or server breach,0,VERIFIED,Undetected,,1,0.5
-T16,attack,Log rolled back to hide a revocation EduBridge had seen,EduVault insider or server breach,A,VERIFIED,Undetected,,1,7.338
-T16,attack,Log rolled back to hide a revocation EduBridge had seen,EduVault insider or server breach,B,REVIEW_REQUIRED,Flagged,EduVault’s public log is smaller than before. Entries were removed.,2,17.455
-T16,attack,Log rolled back to hide a revocation EduBridge had seen,EduVault insider or server breach,C,REVIEW_REQUIRED,Flagged,EduVault’s public log is smaller than before. Entries were removed.,2,32.321
+H1,honest,Genuine marksheet,none,0,VERIFIED,Accepted,,1,2.7
+H1,honest,Genuine marksheet,none,A,VERIFIED,Accepted,,1,19.496
+H1,honest,Genuine marksheet,none,B,VERIFIED,Accepted,,5,40.84
+H1,honest,Genuine marksheet,none,C,VERIFIED,Accepted,,10,39.638
+H2,honest,Genuine marksheet issued minutes ago (not anchored yet),none,0,VERIFIED,Accepted,,1,3.799
+H2,honest,Genuine marksheet issued minutes ago (not anchored yet),none,A,VERIFIED,Accepted,,1,16.594
+H2,honest,Genuine marksheet issued minutes ago (not anchored yet),none,B,VERIFIED,Accepted,,5,31.768
+H2,honest,Genuine marksheet issued minutes ago (not anchored yet),none,C,VERIFIED,Accepted,,10,30.077
+H3,honest,Genuine marksheet from a college EduBridge has not seen before,none,0,VERIFIED,Accepted,,1,1.771
+H3,honest,Genuine marksheet from a college EduBridge has not seen before,none,A,VERIFIED,Accepted,,1,37.5
+H3,honest,Genuine marksheet from a college EduBridge has not seen before,none,B,VERIFIED,Accepted,,4,47.577
+H3,honest,Genuine marksheet from a college EduBridge has not seen before,none,C,VERIFIED,Accepted,,8,45.472
+H4,honest,Genuine marksheet after the college rotated its key,none,0,VERIFIED,Accepted,,1,2.354
+H4,honest,Genuine marksheet after the college rotated its key,none,A,REVIEW_REQUIRED,False alarm,The college has started using a new signing key. An EduBridge admin must approve it.,1,29.905
+H4,honest,Genuine marksheet after the college rotated its key,none,B,REVIEW_REQUIRED,False alarm,The college has started using a new signing key. An EduBridge admin must approve it.,5,51.115
+H4,honest,Genuine marksheet after the college rotated its key,none,C,REVIEW_REQUIRED,False alarm,The college has started using a new signing key. An EduBridge admin must approve it.,10,44.603
+T1,attack,Marks changed after signing,Student or anyone in transit,0,REJECTED,Blocked,signature,1,2.11
+T1,attack,Marks changed after signing,Student or anyone in transit,A,REJECTED,Blocked,signature or file does not match,1,14.364
+T1,attack,Marks changed after signing,Student or anyone in transit,B,REJECTED,Blocked,signature or file does not match,5,32.971
+T1,attack,Marks changed after signing,Student or anyone in transit,C,REJECTED,Blocked,signature or file does not match,9,28.584
+T2,attack,Marksheet PDF swapped,Student or anyone in transit,0,REJECTED,Blocked,signature,1,1.635
+T2,attack,Marksheet PDF swapped,Student or anyone in transit,A,REJECTED,Blocked,signature or file does not match,1,13.996
+T2,attack,Marksheet PDF swapped,Student or anyone in transit,B,REJECTED,Blocked,signature or file does not match,5,26.229
+T2,attack,Marksheet PDF swapped,Student or anyone in transit,C,REJECTED,Blocked,signature or file does not match,9,28.895
+T3,attack,Marksheet forged with the attacker’s own key,Outsider,0,REJECTED,Blocked,signature,1,1.627
+T3,attack,Marksheet forged with the attacker’s own key,Outsider,A,REJECTED,Blocked,signature or file does not match,1,16.278
+T3,attack,Marksheet forged with the attacker’s own key,Outsider,B,REJECTED,Blocked,signature or file does not match,5,30.246
+T3,attack,Marksheet forged with the attacker’s own key,Outsider,C,REJECTED,Blocked,signature or file does not match,5,30.073
+T4,attack,Fake college added to the registry,EduVault insider or server breach,0,VERIFIED,Undetected,,1,1.61
+T4,attack,Fake college added to the registry,EduVault insider or server breach,A,REVIEW_REQUIRED,Flagged,The college’s signing key has no certificate from EduVault’s root key yet.,1,2.328
+T4,attack,Fake college added to the registry,EduVault insider or server breach,B,REVIEW_REQUIRED,Flagged,The college’s signing key has no certificate from EduVault’s root key yet.,1,4.39
+T4,attack,Fake college added to the registry,EduVault insider or server breach,C,REVIEW_REQUIRED,Flagged,The college’s signing key has no certificate from EduVault’s root key yet.,1,2.032
+T5,attack,A real college’s public key swapped in the registry,EduVault insider or server breach,0,VERIFIED,Undetected,,1,1.871
+T5,attack,A real college’s public key swapped in the registry,EduVault insider or server breach,A,REJECTED,Blocked,signature or file does not match,1,19.385
+T5,attack,A real college’s public key swapped in the registry,EduVault insider or server breach,B,REJECTED,Blocked,signature or file does not match,5,46.621
+T5,attack,A real college’s public key swapped in the registry,EduVault insider or server breach,C,REJECTED,Blocked,signature or file does not match,10,30.907
+T6,attack,Attacker key certified with a self-made root key,EduVault insider or server breach,0,VERIFIED,Undetected,,1,2.177
+T6,attack,Attacker key certified with a self-made root key,EduVault insider or server breach,A,REJECTED,Blocked,"The certificate of the signing key is not signed by EduVault’s root key, or does not match the key. The registry may have been changed.",1,4.244
+T6,attack,Attacker key certified with a self-made root key,EduVault insider or server breach,B,REJECTED,Blocked,"The certificate of the signing key is not signed by EduVault’s root key, or does not match the key. The registry may have been changed.",1,5.925
+T6,attack,Attacker key certified with a self-made root key,EduVault insider or server breach,C,REJECTED,Blocked,"The certificate of the signing key is not signed by EduVault’s root key, or does not match the key. The registry may have been changed.",1,5.441
+T7,attack,Server database and key-encryption secret stolen,Server breach (the original design kept college private keys on the server),0,VERIFIED,Undetected,,1,1.694
+T7,attack,Server database and key-encryption secret stolen,Server breach (the original design kept college private keys on the server),A,REJECTED,Blocked,signature or file does not match,1,32.632
+T7,attack,Server database and key-encryption secret stolen,Server breach (the original design kept college private keys on the server),B,REJECTED,Blocked,signature or file does not match,5,63.283
+T7,attack,Server database and key-encryption secret stolen,Server breach (the original design kept college private keys on the server),C,REJECTED,Blocked,signature or file does not match,5,30.217
+T8,attack,Stolen root key: new key for a college EduBridge already knows,Root key thief who also controls EduVault,0,VERIFIED,Undetected,,1,3.6
+T8,attack,Stolen root key: new key for a college EduBridge already knows,Root key thief who also controls EduVault,A,REVIEW_REQUIRED,Flagged,The college has started using a new signing key. An EduBridge admin must approve it.,1,46.28
+T8,attack,Stolen root key: new key for a college EduBridge already knows,Root key thief who also controls EduVault,B,REVIEW_REQUIRED,Flagged,The college has started using a new signing key. An EduBridge admin must approve it.,5,61.96
+T8,attack,Stolen root key: new key for a college EduBridge already knows,Root key thief who also controls EduVault,C,REVIEW_REQUIRED,Flagged,The college has started using a new signing key. An EduBridge admin must approve it.,10,65.142
+T9,attack,Stolen root key: college EduBridge has never seen,Root key thief who also controls EduVault,0,VERIFIED,Undetected,,1,1.736
+T9,attack,Stolen root key: college EduBridge has never seen,Root key thief who also controls EduVault,A,VERIFIED,Undetected,,1,48.129
+T9,attack,Stolen root key: college EduBridge has never seen,Root key thief who also controls EduVault,B,VERIFIED,"Accepted, publicly logged",,4,56.32
+T9,attack,Stolen root key: college EduBridge has never seen,Root key thief who also controls EduVault,C,VERIFIED,"Accepted, publicly logged",,8,61.745
+T10,attack,Stolen active college key used through a compromised EduVault,College key thief who also controls EduVault,0,VERIFIED,Undetected,,1,1.569
+T10,attack,Stolen active college key used through a compromised EduVault,College key thief who also controls EduVault,A,VERIFIED,Undetected,,1,15.775
+T10,attack,Stolen active college key used through a compromised EduVault,College key thief who also controls EduVault,B,VERIFIED,"Accepted, publicly logged",,5,43.722
+T10,attack,Stolen active college key used through a compromised EduVault,College key thief who also controls EduVault,C,VERIFIED,"Accepted, publicly logged",,10,62.764
+T11,attack,"Stolen retired key, marksheet backdated to before retirement",Retired-key thief who also controls EduVault,0,VERIFIED,Undetected,,1,3.941
+T11,attack,"Stolen retired key, marksheet backdated to before retirement",Retired-key thief who also controls EduVault,A,VERIFIED,Undetected,,1,25.429
+T11,attack,"Stolen retired key, marksheet backdated to before retirement",Retired-key thief who also controls EduVault,B,VERIFIED,"Accepted, publicly logged",,5,43.167
+T11,attack,"Stolen retired key, marksheet backdated to before retirement",Retired-key thief who also controls EduVault,C,REVIEW_REQUIRED,Flagged,"The marksheet claims an issue date, but it was not in the blockchain anchor made soon after that date. It may have been backdated.",11,62.072
+T12,attack,"Same as T11, but the forgery is kept out of the log",Retired-key thief who also controls EduVault,0,VERIFIED,Undetected,,1,2.132
+T12,attack,"Same as T11, but the forgery is kept out of the log",Retired-key thief who also controls EduVault,A,VERIFIED,Undetected,,1,29.349
+T12,attack,"Same as T11, but the forgery is kept out of the log",Retired-key thief who also controls EduVault,B,REVIEW_REQUIRED,Flagged,The college key or this marksheet is not in EduVault’s public log.,5,62.884
+T12,attack,"Same as T11, but the forgery is kept out of the log",Retired-key thief who also controls EduVault,C,REVIEW_REQUIRED,Flagged,The college key or this marksheet is not in EduVault’s public log.,5,29.529
+T13,attack,Revoked marksheet served as still valid,EduVault insider or server breach,0,VERIFIED,Undetected,,1,1.92
+T13,attack,Revoked marksheet served as still valid,EduVault insider or server breach,A,VERIFIED,Undetected,,1,29.983
+T13,attack,Revoked marksheet served as still valid,EduVault insider or server breach,B,VERIFIED,"Accepted, publicly logged",,5,44.287
+T13,attack,Revoked marksheet served as still valid,EduVault insider or server breach,C,VERIFIED,"Accepted, publicly logged",,9,30.957
+T14,attack,Log history rewritten after EduBridge saw it,EduVault insider or server breach,0,VERIFIED,Undetected,,1,3.016
+T14,attack,Log history rewritten after EduBridge saw it,EduVault insider or server breach,A,VERIFIED,Undetected,,1,15.34
+T14,attack,Log history rewritten after EduBridge saw it,EduVault insider or server breach,B,REVIEW_REQUIRED,Flagged,EduVault’s public log no longer contains the history EduBridge saw before. It was rewritten.,3,47.356
+T14,attack,Log history rewritten after EduBridge saw it,EduVault insider or server breach,C,REVIEW_REQUIRED,Flagged,EduVault’s public log no longer contains the history EduBridge saw before. It was rewritten.,3,59.656
+T15,attack,Rewritten log shown to a partner that joins later,EduVault insider or server breach,0,VERIFIED,Undetected,,1,3.3
+T15,attack,Rewritten log shown to a partner that joins later,EduVault insider or server breach,A,VERIFIED,Undetected,,1,46.615
+T15,attack,Rewritten log shown to a partner that joins later,EduVault insider or server breach,B,VERIFIED,Undetected,,4,73.522
+T15,attack,Rewritten log shown to a partner that joins later,EduVault insider or server breach,C,REVIEW_REQUIRED,Flagged,EduVault’s log does not match the version anchored on the blockchain. Its history was changed.,7,64.928
+T16,attack,Log rolled back to hide a revocation EduBridge had seen,EduVault insider or server breach,0,VERIFIED,Undetected,,1,1.848
+T16,attack,Log rolled back to hide a revocation EduBridge had seen,EduVault insider or server breach,A,VERIFIED,Undetected,,1,32.353
+T16,attack,Log rolled back to hide a revocation EduBridge had seen,EduVault insider or server breach,B,REVIEW_REQUIRED,Flagged,EduVault’s public log is smaller than before. Entries were removed.,2,48.444
+T16,attack,Log rolled back to hide a revocation EduBridge had seen,EduVault insider or server breach,C,REVIEW_REQUIRED,Flagged,EduVault’s public log is smaller than before. Entries were removed.,2,58.671
