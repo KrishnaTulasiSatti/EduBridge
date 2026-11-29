@@ -4,6 +4,8 @@ import type { KeyFile } from '@eduvault/shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/input';
+import { useAuth } from '@/context/AuthContext';
+import { journalKey } from '@/lib/journal';
 import { KeyFileError, fingerprintOf, forgetKey, openKeyFile, rememberKey, useOpenedKey } from '@/lib/keyfile';
 import { cn } from '@/lib/utils';
 
@@ -23,6 +25,7 @@ export function KeyFileUnlock({
   className?: string;
 }) {
   const opened = useOpenedKey(purpose);
+  const { user } = useAuth();
   const [fileText, setFileText] = useState<string | null>(null);
   const [fileName, setFileName] = useState('');
   const [password, setPassword] = useState('');
@@ -60,6 +63,8 @@ export function KeyFileUnlock({
         throw new KeyFileError(mismatchMessage);
       }
       rememberKey(purpose, { keyId: file.keyId, label: file.label, publicKey: file.publicKey, secretKey });
+      // The log monitor recognises keys whose files this computer has opened.
+      if (purpose === 'INSTITUTION' && user?.institution) journalKey(user.institution.id, file.keyId, file.publicKey);
       setPassword('');
       setFileText(null);
     } catch (err) {

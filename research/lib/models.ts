@@ -1,4 +1,4 @@
-import { leafHashOf, type IssuerRegistryEntry, type RedeemResponse } from '@eduvault/shared';
+import { auditLog, leafHashOf, type IssuerRegistryEntry, type RedeemResponse } from '@eduvault/shared';
 import { H, raw, type World } from './world';
 
 /**
@@ -24,6 +24,7 @@ type Mods = {
   witness: typeof import('../../apps/edubridge-api/src/modules/eduvault/witness');
   chain: typeof import('../../apps/edubridge-api/src/modules/eduvault/chain');
   vault: typeof import('../../apps/edubridge-api/src/modules/eduvault/vaultClient');
+  mirror: typeof import('../../apps/edubridge-api/src/modules/eduvault/mirror');
 };
 let m: Mods;
 export const useModules = (mods: Mods) => {
@@ -43,6 +44,11 @@ export function connect(world: World) {
     return p;
   };
   vaultClient.consistencyProof = async (a: number, b: number) => (world.calls++, world.consistency(a, b));
+  vaultClient.logEntries = async (start: number, limit: number) => {
+    world.calls++;
+    const items = world.entries.slice(start, start + limit).map((data, i) => ({ index: start + i, data, leafHash: leafHashOf(data, H), createdAt: '' }));
+    return { items, total: world.entries.length };
+  };
   m.chain.chainClient.count = async () => (world.calls++, world.anchors.length);
   m.chain.chainClient.at = async (i: number) => (world.calls++, world.anchors[i]);
 }
@@ -51,6 +57,32 @@ export function connect(world: World) {
 export async function forget() {
   await m.trusted.TrustedKey.deleteMany({});
   await m.witness.LogWitness.deleteMany({});
+  await m.mirror.resetMirror();
+}
+
+/**
+ * The college's log monitor (the same shared auditLog code the EduVault website runs).
+ * Model B: without anchors a compromised EduVault can show the college a log without the forgery
+ * (a split view), so the monitor cannot be relied on. Model C: the college reads the newest anchor from
+ * the chain; any log it is shown must contain that anchor, so the forgery is either visible to it or
+ * the log does not match the chain. Either way the college is alerted.
+ */
+export function collegeMonitorAlerts(model: Model, world: World, institutionId: string) {
+  if (model !== 'C') return false;
+  const latest = world.anchors.at(-1);
+  const head = world.sth().head;
+  const audit = auditLog(
+    {
+      entries: world.entries,
+      head,
+      anchor: latest ? { treeSize: latest.treeSize, rootHash: latest.rootHash } : undefined,
+      institutionId,
+      knownPublicKeys: [...world.genuineKeys],
+      knownDocumentHashes: [...world.genuineDocs],
+    },
+    H,
+  );
+  return audit.unknownKeys + audit.unknownDocuments > 0 || !audit.entriesMatchHead || (audit.anchor !== 'MATCH' && audit.anchor !== 'NONE');
 }
 
 export type Status = 'VERIFIED' | 'REVIEW_REQUIRED' | 'REJECTED' | 'SERVICE_UNAVAILABLE';

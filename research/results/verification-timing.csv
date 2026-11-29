@@ -1,5 +1,5 @@
 model,name,medianMs,p95Ms,calls
-0,Central registry (original),1.826,2.869,1
-A,Model A: signatures + root PKI + pinning,16.406,32.419,1
-B,Model B: A + transparency log,32.639,49.877,5
-C,Model C: B + blockchain anchors,31.984,47.451,10
+0,Central registry (original),0.518,1.125,1
+A,Model A: signatures + root PKI + pinning,7.117,9.027,1
+B,Model B: A + transparency log,17.273,20.545,5
+C,Model C: B + blockchain anchors,17.806,22.156,10

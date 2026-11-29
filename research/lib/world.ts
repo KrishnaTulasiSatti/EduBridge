@@ -62,7 +62,14 @@ export class World {
   root = newKey();
   logKey = newKey();
   colleges: College[] = [];
-  leaves: string[] = [];
+  /** Log entries; leaves are derived from them, as in EduVault. */
+  entries: LogEntryData[] = [];
+  /** What only the college knows: public keys of its own key files and hashes of marksheets it signed. */
+  genuineKeys = new Set<string>();
+  genuineDocs = new Set<string>();
+  get leaves() {
+    return this.entries.map((e) => leafHashOf(e, H));
+  }
   anchors: ChainAnchor[] = [];
   /** Network requests EduBridge would make (registry, log, chain), counted by the experiment. */
   calls = 0;
@@ -77,7 +84,7 @@ export class World {
   }
 
   /** A college key, certified by the root (or by `certifiedBy`), and logged like EduVault does. */
-  addKey(c: College, o: Partial<CollegeKey> & { at?: number; log?: boolean } = {}): CollegeKey {
+  addKey(c: College, o: Partial<CollegeKey> & { at?: number; log?: boolean; forged?: boolean } = {}): CollegeKey {
     const at = o.at ?? Date.now() - YEAR / 2;
     const k: CollegeKey = {
       keyId: o.keyId ?? `${c.code}-${c.keys.length + 1}`,
@@ -91,6 +98,7 @@ export class World {
       registryShows: o.registryShows,
     };
     c.keys.push(k);
+    if (!o.forged && !o.certifiedFor) this.genuineKeys.add(raw(k.priv));
     if (k.certified && o.log !== false) this.log(this.keyEntry(c, k));
     if (k.retiredAt && o.log !== false) this.log({ type: 'KEY_RETIRED', institutionId: c.id, keyId: k.keyId, retiredAt: new Date(k.retiredAt).toISOString() });
     return k;
@@ -135,14 +143,14 @@ export class World {
 
   log(data: LogEntryData) {
     const leaf = leafHashOf(data, H);
-    if (!this.leaves.includes(leaf)) this.leaves.push(leaf);
+    if (!this.leaves.includes(leaf)) this.entries.push(data);
   }
 
   /** Issues a marksheet signed with `signer` (default: the key's own private key). */
   issue(
     c: College,
     k: CollegeKey,
-    o: { issuedAt?: number; signer?: crypto.KeyObject; log?: boolean; status?: 'ISSUED' | 'REVOKED'; revokeLogged?: boolean } = {},
+    o: { issuedAt?: number; signer?: crypto.KeyObject; log?: boolean; status?: 'ISSUED' | 'REVOKED'; revokeLogged?: boolean; forged?: boolean } = {},
   ): RedeemResponse {
     const payload: MarksheetPayload = {
       schema: 'eduvault.marksheet/v2',
@@ -160,6 +168,7 @@ export class World {
       testData: true,
     };
     const documentHash = sha(canonicalJson(payload));
+    if (!o.forged && !o.signer) this.genuineDocs.add(documentHash);
     if (o.log !== false) this.log(this.docEntry(payload, k.keyId, documentHash));
     if (o.revokeLogged) this.log({ type: 'MARKSHEET_REVOKED', institutionId: c.id, documentId: payload.documentId, documentHash });
     return {

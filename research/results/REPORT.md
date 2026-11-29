@@ -31,32 +31,36 @@ and EduBridge's real verification code (`apps/edubridge-api/src/modules/eduvault
 | T6 | Attacker key certified with a self-made root key | EduVault insider or server breach | ❌ Undetected | 🛑 Blocked | 🛑 Blocked | 🛑 Blocked |
 | T7 | Server database and key-encryption secret stolen | Server breach (the original design kept college private keys on the server) | ❌ Undetected | 🛑 Blocked | 🛑 Blocked | 🛑 Blocked |
 | T8 | Stolen root key: new key for a college EduBridge already knows | Root key thief who also controls EduVault | ❌ Undetected | 🚩 Flagged for review | 🚩 Flagged for review | 🚩 Flagged for review |
-| T9 | Stolen root key: college EduBridge has never seen | Root key thief who also controls EduVault | ❌ Undetected | ❌ Undetected | 📜 Accepted, but publicly logged | 📜 Accepted, but publicly logged |
-| T10 | Stolen active college key used through a compromised EduVault | College key thief who also controls EduVault | ❌ Undetected | ❌ Undetected | 📜 Accepted, but publicly logged | 📜 Accepted, but publicly logged |
+| T9 | Stolen root key: college EduBridge has never seen | Root key thief who also controls EduVault | ❌ Undetected | ❌ Undetected | 📜 Accepted, but publicly logged | 🔔 Detected by college monitor |
+| T10 | Stolen active college key used through a compromised EduVault | College key thief who also controls EduVault | ❌ Undetected | ❌ Undetected | 📜 Accepted, but publicly logged | 🔔 Detected by college monitor |
 | T11 | Stolen retired key, marksheet backdated to before retirement | Retired-key thief who also controls EduVault | ❌ Undetected | ❌ Undetected | 📜 Accepted, but publicly logged | 🚩 Flagged for review |
 | T12 | Same as T11, but the forgery is kept out of the log | Retired-key thief who also controls EduVault | ❌ Undetected | ❌ Undetected | 🚩 Flagged for review | 🚩 Flagged for review |
-| T13 | Revoked marksheet served as still valid | EduVault insider or server breach | ❌ Undetected | ❌ Undetected | 📜 Accepted, but publicly logged | 📜 Accepted, but publicly logged |
+| T13 | Revoked marksheet served as still valid | EduVault insider or server breach | ❌ Undetected | ❌ Undetected | 🛑 Blocked | 🛑 Blocked |
 | T14 | Log history rewritten after EduBridge saw it | EduVault insider or server breach | ❌ Undetected | ❌ Undetected | 🚩 Flagged for review | 🚩 Flagged for review |
 | T15 | Rewritten log shown to a partner that joins later | EduVault insider or server breach | ❌ Undetected | ❌ Undetected | ❌ Undetected | 🚩 Flagged for review |
 | T16 | Log rolled back to hide a revocation EduBridge had seen | EduVault insider or server breach | ❌ Undetected | ❌ Undetected | 🚩 Flagged for review | 🚩 Flagged for review |
 
-**Legend.** 🛑 Blocked = rejected automatically. 🚩 Flagged = sent to a human reviewer. 📜 Accepted, but publicly logged =
-not stopped at the time, but the forgery is in the public log, so audits can find it later. ❌ Undetected = accepted with no trace.
+**Legend.** 🛑 Blocked = rejected automatically. 🚩 Flagged = sent to a human reviewer. 🔔 Detected by college monitor = accepted
+at import, but the affected college's log monitor raises an alert (it reads the anchors from the chain, so it cannot be shown a
+different log). 📜 Accepted, but publicly logged = not stopped, but the forgery is in the public log, so audits can find it later.
+❌ Undetected = accepted with no trace.
 
 ### Summary
 
-| Design | Attacks stopped (blocked or flagged) of 16 | Accepted but publicly logged | Undetected | Honest cases accepted | Honest cases sent to review |
-| --- | --- | --- | --- | --- | --- |
-| **0** | 3 | 0 | 13 | 4 | 0 |
-| **A** | 8 | 0 | 8 | 3 | 1 |
-| **B** | 11 | 4 | 1 | 3 | 1 |
-| **C** | 13 | 3 | 0 | 3 | 1 |
+| Design | Stopped at import (blocked or flagged) of 16 | Detected by college monitor | Accepted but publicly logged | Undetected | Honest cases accepted | Honest cases sent to review |
+| --- | --- | --- | --- | --- | --- | --- |
+| **0** | 3 | 0 | 0 | 13 | 4 | 0 |
+| **A** | 8 | 0 | 0 | 8 | 3 | 1 |
+| **B** | 12 | 0 | 3 | 1 | 3 | 1 |
+| **C** | 14 | 2 | 0 | 0 | 3 | 1 |
 
 Notes:
 - The honest "key rotation" case (H4) is sent to review by A, B and C on purpose: key pinning asks an admin to approve every new
   college key. This is the price of catching T8.
-- T9, T10 and T13 need an attacker who controls EduVault *and* holds a valid college or root key. No design rejects them at once;
-  B and C leave public evidence.
+- T9 and T10 need an attacker who controls EduVault *and* holds a valid college or root key. No design rejects them at import.
+  B leaves public evidence; with C the college's monitor is alerted, because the log it is shown must contain the anchored history.
+- T13 (a revoked marksheet served as valid) is rejected by B and C: EduBridge keeps its own verified copy of the log and finds the revocation.
+- The college monitor raised no alerts in any honest case.
 
 ## 2. Verification time and network requests
 
@@ -65,20 +69,20 @@ zero-latency simulated network, so real latency adds roughly one round trip per 
 
 | Design | Median (ms) | 95th percentile (ms) | Network requests |
 | --- | --- | --- | --- |
-| **0** | 1.83 | 2.87 | 1 |
-| **A** | 16.41 | 32.42 | 1 |
-| **B** | 32.64 | 49.88 | 5 |
-| **C** | 31.98 | 47.45 | 10 |
+| **0** | 0.518 | 1.12 | 1 |
+| **A** | 7.12 | 9.03 | 1 |
+| **B** | 17.27 | 20.54 | 5 |
+| **C** | 17.81 | 22.16 | 10 |
 
 ### Cryptographic operations
 
 | Operation | Median (ms) | 95th percentile (ms) |
 | --- | --- | --- |
-| SHA-256 of a 300 KB marksheet PDF | 0.7257 | 1.20 |
-| SHA-256 of the canonical record | 0.0061 | 0.0126 |
-| Ed25519 sign (college issues) | 0.1520 | 0.3123 |
-| Ed25519 verify (one signature) | 0.4049 | 0.7467 |
-| Model A check: certificate + marksheet signature | 0.8177 | 1.57 |
+| SHA-256 of a 300 KB marksheet PDF | 0.2280 | 0.3906 |
+| SHA-256 of the canonical record | 0.0030 | 0.0050 |
+| Ed25519 sign (college issues) | 0.0459 | 0.1093 |
+| Ed25519 verify (one signature) | 0.1326 | 0.3660 |
+| Model A check: certificate + marksheet signature | 0.2450 | 0.6007 |
 
 ### Transparency log growth
 
@@ -88,19 +92,19 @@ hashes are kept; each proof then needs about log₂(n) new hashes). Verifying is
 
 | Log entries | Root (ms) | Inclusion proof without cache: make (ms) | verify (ms) | size (hashes / bytes) | Consistency proof without cache: make (ms) | verify (ms) | size (hashes) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 100 | 4.62 | 3.46 | 0.2268 | 7 / 224 | 3.38 | 0.2635 | 7 |
-| 1,000 | 40.26 | 40.07 | 0.3280 | 10 / 320 | 40.32 | 0.4240 | 9 |
-| 10,000 | 405 | 426 | 0.4664 | 14 / 448 | 405 | 0.4950 | 12 |
-| 100,000 | 4036 | 4070 | 0.5615 | 17 / 544 | 4075 | 0.5941 | 14 |
+| 100 | 1.24 | 0.974 | 0.0816 | 7 / 224 | 0.950 | 0.0851 | 7 |
+| 1,000 | 24.71 | 16.70 | 0.1082 | 10 / 320 | 14.18 | 0.1822 | 9 |
+| 10,000 | 163 | 161 | 0.1989 | 14 / 448 | 148 | 0.1654 | 12 |
+| 100,000 | 1659 | 1810 | 0.3097 | 17 / 544 | 1920 | 0.6111 | 14 |
 
 **With EduVault's sub-tree cache** (what the running server does):
 
 | Log entries | Inclusion proof: make (ms) | Consistency proof: make (ms) | New tree head after one append (ms) | Speed-up for inclusion proofs |
 | --- | --- | --- | --- | --- |
-| 100 | 0.0421 | 0.0417 | 0.1876 | 82× |
-| 1,000 | 0.1336 | 0.1398 | 0.1875 | 300× |
-| 10,000 | 0.1122 | 0.1033 | 0.2926 | 3,794× |
-| 100,000 | 0.1370 | 0.1357 | 0.3133 | 29,710× |
+| 100 | 0.0126 | 0.0245 | 0.0542 | 77× |
+| 1,000 | 0.0466 | 0.0550 | 0.0647 | 358× |
+| 10,000 | 0.0339 | 0.0516 | 0.0916 | 4,751× |
+| 100,000 | 0.1524 | 0.1391 | 0.3400 | 11,875× |
 
 ## 3. Blockchain cost
 
@@ -110,25 +114,25 @@ stores every marksheet hash on chain (`apps/chain/contracts/bench/NaivePerDocume
 | Item | Gas |
 | --- | --- |
 | Deploy EduVaultAnchor | 338,493 |
-| One anchor (first / later) | 90,886 / 76,186 |
+| One anchor (first / later) | 90,886 / 76,187 |
 | Naive: one marksheet per transaction | 44,122 |
 | Naive: revoke one marksheet | 44,105 |
-| Naive: batch of 10, per marksheet | 25,025 |
-| Naive: batch of 100, per marksheet | 23,060 |
+| Naive: batch of 10, per marksheet | 25,022 |
+| Naive: batch of 100, per marksheet | 23,061 |
 | Naive: batch of 500, per marksheet | 22,886 |
 
 ### Gas per marksheet
 
 | Marksheets per anchor / batch | Naive, one tx each | Naive, batched | Anchoring (this project) | Anchoring saves vs naive batched |
 | --- | --- | --- | --- | --- |
-| 1 | 44,122 | 44,122 | 76,186 | -72.7% |
-| 10 | 44,122 | 25,025 | 7,619 | 69.6% |
-| 100 | 44,122 | 23,060 | 762 | 96.7% |
+| 1 | 44,122 | 44,122 | 76,187 | -72.7% |
+| 10 | 44,122 | 25,022 | 7,619 | 69.6% |
+| 100 | 44,122 | 23,061 | 762 | 96.7% |
 | 1,000 | 44,122 | 22,886 | 76 | 99.7% |
 
 Revocations and key changes are free with anchoring (they are log entries); the naive design pays about 44,105 gas each.
 Anchoring cost is capped by time, not by volume: at one anchor every 5 minutes it is at most 288 anchors
-(21,941,568 gas) per day, however many marksheets are issued.
+(21,941,856 gas) per day, however many marksheets are issued.
 
 ### Native-coin cost per 1,000 marksheets (gas price scenarios)
 
@@ -136,9 +140,9 @@ Cost = gas × gas price. Multiply by the coin's market price for money. Gas pric
 
 | Marksheets per batch | Naive one tx each @ 1 gwei | Naive one tx each @ 30 gwei | Naive one tx each @ 100 gwei | Anchoring @ 1 gwei | Anchoring @ 30 gwei | Anchoring @ 100 gwei |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 0.0441 | 1.3237 | 4.4122 | 0.076186 | 2.285580 | 7.618600 |
-| 10 | 0.0441 | 1.3237 | 4.4122 | 0.007619 | 0.228558 | 0.761860 |
-| 100 | 0.0441 | 1.3237 | 4.4122 | 0.000762 | 0.022856 | 0.076186 |
+| 1 | 0.0441 | 1.3237 | 4.4122 | 0.076187 | 2.285610 | 7.618700 |
+| 10 | 0.0441 | 1.3237 | 4.4122 | 0.007619 | 0.228561 | 0.761870 |
+| 100 | 0.0441 | 1.3237 | 4.4122 | 0.000762 | 0.022856 | 0.076187 |
 | 1,000 | 0.0441 | 1.3237 | 4.4122 | 0.000076 | 0.002286 | 0.007619 |
 
 ## 4. Live public network (Ethereum Sepolia)
@@ -156,7 +160,7 @@ contract `0x1Dd5dc64FfDA9E2632c103f79d77bd23b102901a` on Ethereum Sepolia (chain
 | Item | Local EVM (Hardhat) | Public network (Ethereum Sepolia) |
 | --- | --- | --- |
 | Deploy EduVaultAnchor (gas) | 338,493 | 2,239,635 |
-| One anchor (gas) | 90,886 first / 76,186 later | 348,846 |
+| One anchor (gas) | 90,886 first / 76,187 later | 348,846 |
 
 The same contract costs more on Ethereum Sepolia because the public network applies newer, higher charges for writing new
 state. Batching therefore matters even more on a real network: at 348,846 gas per anchor, 100 marksheets
@@ -166,12 +170,12 @@ per anchor cost about 3,488 gas each.
 
 | Request | Median (ms) | 95th percentile (ms) |
 | --- | --- | --- |
-| EduVault: registry entry (GET /api/registry/issuers/:id) | 146 | 221 |
-| EduVault: signed tree head (GET /api/log/sth) | 136 | 450 |
-| EduVault: inclusion proof | 133 | 224 |
-| EduVault: consistency proof | 158 | 294 |
-| Sepolia RPC: anchorCount() | 165 | 302 |
-| Sepolia RPC: anchorAt(i) | 171 | 253 |
+| EduVault: registry entry (GET /api/registry/issuers/:id) | 201 | 384 |
+| EduVault: signed tree head (GET /api/log/sth) | 145 | 242 |
+| EduVault: inclusion proof | 161 | 233 |
+| EduVault: consistency proof | 179 | 210 |
+| Sepolia RPC: anchorCount() | 160 | 239 |
+| Sepolia RPC: anchorAt(i) | 180 | 284 |
 
 ### End-to-end verification over the internet
 
@@ -179,9 +183,9 @@ The exact network requests each design makes for one live marksheet, in EduBridg
 
 | Design | Network requests | Median (ms) | 95th percentile (ms) | All proofs valid |
 | --- | --- | --- | --- | --- |
-| **A** | 1 | 134 | 230 | yes |
-| **B** | 4 | 433 | 508 | yes |
-| **C** | 8 | 1106 | 1364 | yes |
+| **A** | 1 | 177 | 241 | yes |
+| **B** | 5 | 612 | 672 | yes |
+| **C** | 9 | 1381 | 1637 | yes |
 
 Network round trips dominate: the cryptography itself takes well under 1 ms (section 2). Design C's extra time comes from
 reading anchors from the public chain. EduBridge only reads anchors, so a slow chain never delays EduVault's writes.

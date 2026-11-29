@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { Schema, model } from 'mongoose';
 import { ANCHOR_ABI, type AnchorRecordDTO, type AnchorsResponse } from '@eduvault/shared';
 import { env } from '../../config/env';
-import { currentTree } from './log';
+import { currentTree, onLogAppend } from './log';
 
 /**
  * Model C: every few minutes, if the log has grown, its size and root are written to the
@@ -68,6 +68,7 @@ export const setAnchorContractForTests = (c: AnchorContract | null) => {
 };
 
 let running = false;
+let lastAnchorAt = 0;
 
 /**
  * Anchors the current log if it is larger than the last anchor on the chain.
@@ -96,6 +97,7 @@ export async function anchorNow(): Promise<AnchorRecordDTO | null> {
       blockNumber: receipt.blockNumber,
       gasUsed: Number(receipt.gasUsed),
     });
+    lastAnchorAt = Date.now();
     return toDTO(rec);
   } finally {
     running = false;
@@ -122,7 +124,19 @@ export function startAnchoring() {
       .then((a) => a && console.log(`⛓️  Anchored log size ${a.treeSize} on ${env.CHAIN_NAME} (tx ${a.txHash.slice(0, 12)}…)`))
       .catch((err) => console.error('⛓️  Anchoring failed, will retry:', (err as Error).message));
   void tick();
-  setInterval(tick, env.ANCHOR_INTERVAL_MINUTES * 60 * 1000).unref();
+  const intervalMs = env.ANCHOR_INTERVAL_MINUTES * 60 * 1000;
+  setInterval(tick, intervalMs).unref();
+  // Also anchor about a minute after the log changes (never more often than the interval), so new
+  // entries are anchored before a hosting plan puts the server to sleep.
+  let soon: NodeJS.Timeout | null = null;
+  onLogAppend(() => {
+    if (soon) return;
+    const delay = Math.max(60_000, lastAnchorAt + intervalMs - Date.now());
+    soon = setTimeout(() => {
+      soon = null;
+      void tick();
+    }, delay);
+  });
   return true;
 }
 

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { consistencyPath, inclusionPath, leafHashOf, merkleRoot, verifyConsistency, verifyInclusion, type SubtreeCache } from '@eduvault/shared';
+import { auditLog, consistencyPath, inclusionPath, leafHashOf, merkleRoot, verifyConsistency, verifyInclusion, type LogEntryData, type SubtreeCache } from '@eduvault/shared';
 
 const H = (d: Uint8Array) => new Uint8Array(crypto.createHash('sha256').update(d).digest());
 const leaves = (n: number) =>
@@ -55,5 +55,40 @@ describe('Merkle tree (RFC 6962)', () => {
       }
     }
     expect(cache.size).toBeGreaterThan(0);
+  });
+});
+
+describe('college log audit', () => {
+  const mine = 'inst-1';
+  const entries: LogEntryData[] = [
+    { type: 'KEY_CERTIFIED', institutionId: mine, keyId: 'K1', publicKey: 'pkA', custody: 'INSTITUTION', certificateSignature: 's1' },
+    { type: 'MARKSHEET_ISSUED', institutionId: mine, keyId: 'K1', documentId: 'D1', documentHash: 'h1' },
+    { type: 'KEY_CERTIFIED', institutionId: 'other', keyId: 'X', publicKey: 'pkX', custody: 'INSTITUTION', certificateSignature: 's2' },
+    { type: 'KEY_CERTIFIED', institutionId: mine, keyId: 'K2', publicKey: 'pkEvil', custody: 'INSTITUTION', certificateSignature: 's3' },
+    { type: 'MARKSHEET_ISSUED', institutionId: mine, keyId: 'K2', documentId: 'D2', documentHash: 'h2' },
+    { type: 'MARKSHEET_REVOKED', institutionId: mine, documentId: 'D1', documentHash: 'h1' },
+  ];
+  const leaves = entries.map((e) => leafHashOf(e, H));
+  const head = { treeSize: entries.length, rootHash: merkleRoot(leaves, H) };
+  const base = { entries, head, institutionId: mine, knownPublicKeys: ['pkA'], knownDocumentHashes: ['h1'] };
+
+  it('flags keys and marksheets the college did not make, and sees revocations', () => {
+    const a = auditLog(base, H);
+    expect(a.entriesMatchHead).toBe(true);
+    expect(a.anchor).toBe('NONE');
+    expect(a.keys.map((k) => [k.keyId, k.known])).toEqual([['K1', true], ['K2', false]]);
+    expect(a.issued.map((d) => [d.documentId, d.known, d.revoked])).toEqual([['D1', true, true], ['D2', false, false]]);
+    expect([a.unknownKeys, a.unknownDocuments]).toEqual([1, 1]);
+  });
+
+  it('compares the log with the blockchain anchor', () => {
+    expect(auditLog({ ...base, anchor: { treeSize: 3, rootHash: merkleRoot(leaves.slice(0, 3), H) } }, H).anchor).toBe('MATCH');
+    expect(auditLog({ ...base, anchor: { treeSize: 3, rootHash: 'ab'.repeat(32) } }, H).anchor).toBe('MISMATCH');
+    expect(auditLog({ ...base, anchor: { treeSize: 9, rootHash: 'ab'.repeat(32) } }, H).anchor).toBe('BEHIND');
+  });
+
+  it('notices entries that do not rebuild the signed root', () => {
+    const changed = entries.map((e, i) => (i === 4 ? { ...e, documentId: 'D9' } as LogEntryData : e));
+    expect(auditLog({ ...base, entries: changed }, H).entriesMatchHead).toBe(false);
   });
 });

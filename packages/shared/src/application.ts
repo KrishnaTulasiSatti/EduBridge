@@ -287,8 +287,12 @@ export interface TransparencyCheck {
   treeSize: number;
   keyLogged: boolean;
   documentLogged: boolean;
-  /** Set when something is wrong: the log changed its history or key, or an entry is missing. */
-  problem?: 'BAD_SIGNATURE' | 'LOG_KEY_CHANGED' | 'SHRUNK' | 'FORKED' | 'NOT_LOGGED';
+  /** From EduBridge's verified copy of the log: the marksheet has a revocation entry. */
+  revokedInLog?: boolean;
+  /** From EduBridge's verified copy of the log: when the signing key was retired, if it was. */
+  keyRetiredInLog?: string;
+  /** Set when something is wrong: the log changed its history or key, an entry is missing, or its entries do not match its root. */
+  problem?: 'BAD_SIGNATURE' | 'LOG_KEY_CHANGED' | 'SHRUNK' | 'FORKED' | 'NOT_LOGGED' | 'BAD_ENTRIES';
 }
 
 /** Result of checking EduVault's blockchain anchors for one imported marksheet. */
@@ -303,7 +307,7 @@ export interface ChainCheck {
   pending: boolean;
   /** When an anchor should already contain a backdated marksheet. */
   dueAnchorAt?: string;
-  problem?: 'CHAIN_MISMATCH' | 'BEHIND_CHAIN' | 'BACKDATED';
+  problem?: 'CHAIN_MISMATCH' | 'BEHIND_CHAIN' | 'BACKDATED' | 'STALE_ANCHOR';
 }
 
 /** EduBridge's record of the last EduVault log state it accepted. */

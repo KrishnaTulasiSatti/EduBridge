@@ -1,6 +1,7 @@
 import type {
   ConsistencyProof,
   InclusionProof,
+  LogEntryDTO,
   SignedTreeHead,
   AccessRequestInput,
   AccessRequestResponse,
@@ -75,6 +76,10 @@ export const vaultClient = {
   },
   inclusionProof(leafHash: string, treeSize: number) {
     return call<InclusionProof>(`/api/log/proof/inclusion?leafHash=${leafHash}&treeSize=${treeSize}`);
+  },
+  /** Log entries from `start`, for EduBridge's verified copy. */
+  logEntries(start: number, limit: number) {
+    return call<{ items: LogEntryDTO[]; total: number }>(`/api/log/entries?start=${start}&limit=${limit}`);
   },
   consistencyProof(first: number, second: number) {
     return call<ConsistencyProof>(`/api/log/proof/consistency?first=${first}&second=${second}`);

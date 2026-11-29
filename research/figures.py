@@ -25,7 +25,7 @@ os.makedirs(OUT, exist_ok=True)
 
 DESIGN = {"0": "#257de0", "A": "#f47230", "B": "#00b894", "C": "#f2a600"}
 DESIGN_NAME = {"0": "0  Central registry", "A": "A  PKI + pinning", "B": "B  + transparency log", "C": "C  + blockchain"}
-LEVEL = {"Blocked": "#0e3d7e", "Flagged": "#2370cd", "Accepted, publicly logged": "#84b9f3", "Undetected": "#d9d9d9"}
+LEVEL = {"Blocked": "#0e3d7e", "Flagged": "#2370cd", "Detected by college monitor": "#519ced", "Accepted, publicly logged": "#84b9f3", "Undetected": "#d9d9d9"}
 TEXT, TEXT2, GRID = "#191919", "#666666", "#e6e6e6"
 SINGLE, DOUBLE = 3.5, 7.16
 
@@ -131,7 +131,7 @@ def fig_security_matrix():
             titles[r["id"]] = r["title"]
     cell = {(r["id"], r["model"]): r["outcome"] for r in security}
     short = {"Accepted": "Accepted", "False alarm": "Review", "Blocked": "Blocked", "Flagged": "Flagged",
-             "Accepted, publicly logged": "Logged", "Undetected": "Undetected"}
+             "Detected by college monitor": "Monitor alert", "Accepted, publicly logged": "Logged", "Undetected": "Undetected"}
     fig, ax = plt.subplots(figsize=(DOUBLE, 4.6))
     n = len(ids)
     for i, sid in enumerate(ids):
@@ -162,18 +162,19 @@ def fig_security_matrix():
     clean_spines(ax, keep=())
     ax.text(-0.08, n - 2, "honest", ha="right", va="center", fontsize=6.5, color=TEXT2, alpha=0)  # spacing only
     legend = [Patch(facecolor=LEVEL["Blocked"], label="Blocked (rejected)"), Patch(facecolor=LEVEL["Flagged"], label="Flagged (human review)"),
+              Patch(facecolor=LEVEL["Detected by college monitor"], label="Detected by college monitor"),
               Patch(facecolor=LEVEL["Accepted, publicly logged"], label="Accepted, publicly logged"), Patch(facecolor=LEVEL["Undetected"], label="Undetected"),
               Patch(facecolor="white", edgecolor="#cfcfcf", label="Honest: accepted"), Patch(facecolor="white", edgecolor="#cfcfcf", hatch="////", label="Honest: review (pinning cost)")]
-    ax.legend(handles=legend, ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.01), fontsize=6.8, handlelength=1.4, columnspacing=1.2)
+    ax.legend(handles=legend, ncol=4, loc="upper center", bbox_to_anchor=(0.5, -0.01), fontsize=6.8, handlelength=1.4, columnspacing=1.2)
     save(fig, "fig2_security_matrix")
 
 
 # ---------------------------------------------------------------- Fig 3: outcome summary
 def fig_security_summary():
-    order = ["Blocked", "Flagged", "Accepted, publicly logged", "Undetected"]
-    label = {"Blocked": "Blocked", "Flagged": "Flagged", "Accepted, publicly logged": "Publicly logged", "Undetected": "Undetected"}
+    order = ["Blocked", "Flagged", "Detected by college monitor", "Accepted, publicly logged", "Undetected"]
+    label = {"Blocked": "Blocked", "Flagged": "Flagged", "Detected by college monitor": "Monitor alert", "Accepted, publicly logged": "Publicly logged", "Undetected": "Undetected"}
     counts = {m: {o: sum(1 for r in security if r["model"] == m and r["kind"] == "attack" and r["outcome"] == o) for o in order} for m in MODELS}
-    fig, ax = plt.subplots(figsize=(SINGLE, 1.75))
+    fig, ax = plt.subplots(figsize=(SINGLE, 1.95))
     ys = list(range(len(MODELS)))[::-1]
     for y, m in zip(ys, MODELS):
         left = 0
@@ -192,7 +193,7 @@ def fig_security_summary():
     ax.grid(axis="y", visible=False)
     clean_spines(ax, keep=("bottom",))
     ax.tick_params(axis="y", length=0)
-    ax.legend(handles=[Patch(facecolor=LEVEL[o], label=label[o]) for o in order], ncol=4, loc="lower center", bbox_to_anchor=(0.42, 1.0), fontsize=6.6,
+    ax.legend(handles=[Patch(facecolor=LEVEL[o], label=label[o]) for o in order], ncol=3, loc="lower center", bbox_to_anchor=(0.4, 1.0), fontsize=6.6,
               handlelength=1.1, columnspacing=0.8)
     save(fig, "fig3_security_summary")
 
@@ -247,10 +248,12 @@ def fig_merkle():
     series = [("Inclusion proof, no cache", "inclusionProofMs", DESIGN["0"], "o"),
               ("Inclusion proof, sub-tree cache", "cachedInclusionProofMs", DESIGN["A"], "s"),
               ("Inclusion proof, verify", "inclusionVerifyMs", DESIGN["B"], "^")]
+    # End labels: the two small series can sit close together, so one goes above and one below.
+    nudge = {"inclusionProofMs": 1.0, "cachedInclusionProofMs": 0.55, "inclusionVerifyMs": 1.8}
     for label, key, color, marker in series:
         ys = [float(r[key]) for r in merkle]
         a.plot(n, ys, color=color, linewidth=1.4, marker=marker, markersize=4, label=label)
-        a.text(n[-1] * 1.25, ys[-1], (f"{ys[-1]:,.0f} ms" if ys[-1] >= 10 else f"{ys[-1]:.3g} ms"), fontsize=6.4, va="center")
+        a.text(n[-1] * 1.25, ys[-1] * nudge[key], (f"{ys[-1]:,.0f} ms" if ys[-1] >= 10 else f"{ys[-1]:.3g} ms"), fontsize=6.4, va="center")
     a.set_xscale("log")
     a.set_yscale("log")
     a.set_xlim(n[0] * 0.7, n[-1] * 6)

@@ -137,6 +137,8 @@ const live = JSON.parse(fs.readFileSync(path.join(REPO, 'research/results/live.j
 const gas = JSON.parse(fs.readFileSync(path.join(REPO, 'research/results/gas.json'), 'utf8'));
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const e2e = Object.fromEntries(live.endToEnd.map((e) => [e.model, e]));
+const reqMed = live.requests.map((r) => r.medianMs);
+const reqRange = `${fmt(Math.min(...reqMed))}–${fmt(Math.max(...reqMed))}`;
 const liveAnchorGas = live.anchors[0].gasUsed;
 
 /* ============================================================ CONTENT */
@@ -169,7 +171,7 @@ const abstract = [
       new TextRun({ text: 'Abstract', font: FONT, size: 18, bold: true, italics: true }),
       new TextRun({
         text:
-          `—Scholarship and admission platforms increasingly import academic records from digital document lockers instead of trusting uploaded scans. A signed record, however, is only as trustworthy as the registry that tells the verifier which keys are genuine. In a common design the locker both holds issuers' signing keys and publishes their public keys, so a single breach defeats every signature check. This paper studies how to remove that single point of trust in a working system: EduBridge, a student-sponsorship platform that imports marksheets from EduVault, a consent-based document locker. We build three cumulative designs: (A) issuer-held Ed25519 keys certified by an offline root key and pinned by the verifier; (B) A plus an RFC 6962 append-only Merkle log of key certificates, issuances and revocations, witnessed by the verifier; and (C) B plus periodic anchoring of the log root in an Ethereum smart contract, which adds a fork check for late-joining verifiers and a new backdating check. Against 16 attack scenarios executed with the platform's own verification code, the original design stops 3 attacks, Model A 8, Model B 11 and Model C 13, and no attack remains undetected under Model C. Over the public internet, verification takes a median of ${fmt(e2e.A.medianMs)} ms (A), ${fmt(e2e.B.medianMs)} ms (B) and ${fmt(e2e.C.medianMs)} ms (C). An anchor costs ${fmt(gas.anchorSteady)} gas on a local EVM and ${fmt(liveAnchorGas)} gas on the Ethereum Sepolia network, and at 100 marksheets per anchor it uses 96.7% less gas than storing each marksheet hash on chain. A sub-tree cache cuts Merkle proof generation at 100,000 entries from about 4 s to 0.14 ms. The results suggest that signatures with a root PKI should be the default, that a transparency log adds auditability at low cost, and that blockchain anchoring is justified mainly against backdating and equivocation towards new verifiers.`,
+          `—Scholarship and admission platforms increasingly import academic records from digital document lockers instead of trusting uploaded scans. A signed record, however, is only as trustworthy as the registry that tells the verifier which keys are genuine. In a common design the locker both holds issuers' signing keys and publishes their public keys, so a single breach defeats every signature check. This paper studies how to remove that single point of trust in a working system: EduBridge, a student-sponsorship platform that imports marksheets from EduVault, a consent-based document locker. We build three cumulative designs: (A) issuer-held Ed25519 keys certified by an offline root key and pinned by the verifier; (B) A plus an RFC 6962 append-only Merkle log of key certificates, issuances and revocations, witnessed by the verifier; and (C) B plus periodic anchoring of the log root in an Ethereum smart contract, which adds a fork check for late-joining verifiers and a new backdating check. The verifier also keeps its own verified copy of the log, so it can prove that a record was revoked even when the locker hides it, and each college runs a monitor that compares the log, checked against the chain, with its own journal of keys and signed records. Against 16 attack scenarios executed with the platform's own verification code, the original design stops 3 attacks, Model A 8 and Model B 12; Model C stops 14 at import and alerts the affected college to the remaining 2, so no attack goes undetected. Over the public internet, verification takes a median of ${fmt(e2e.A.medianMs)} ms (A), ${fmt(e2e.B.medianMs)} ms (B) and ${fmt(e2e.C.medianMs)} ms (C). An anchor costs ${fmt(gas.anchorSteady)} gas on a local EVM and ${fmt(liveAnchorGas)} gas on the Ethereum Sepolia network, and at 100 marksheets per anchor it uses 96.7% less gas than storing each marksheet hash on chain. A sub-tree cache cuts Merkle proof generation at 100,000 entries from 1.8 s to 0.15 ms. The results suggest that signatures with a root PKI should be the default, that a transparency log adds auditability at low cost, and that blockchain anchoring is justified mainly against backdating and equivocation towards new verifiers.`,
         font: FONT,
         size: 18,
         bold: true,
@@ -202,7 +204,8 @@ const intro = [
   P('EduBridge is a student-sponsorship platform; EduVault is a separate, consent-based academic document locker that EduBridge imports marksheets from. We remove EduVault as a single point of trust in three cumulative steps and measure what each step buys. Our contributions are:'),
   ...LIST([
     'A layered design that removes the locker as a single point of trust (Models A, B and C), each implemented in the platform and deployed, with Model C running on the public Ethereum Sepolia network.',
-    'A backdating check that uses blockchain block time to reject records that were signed with a retired, possibly stolen, key but dated before its retirement — an attack that signatures and transparency logs alone cannot detect.',
+    'A backdating check that uses blockchain block time to reject records that were signed with a retired, possibly stolen, key but dated before its retirement — an attack that signatures and transparency logs alone cannot detect — and a stale-anchor rule that stops a compromised locker from simply ceasing to anchor.',
+    'A verifier-side verified copy of the log that detects revocations and key retirements hidden by the locker, and an issuer-side log monitor that checks the log against the chain and against the college\'s own journal, so that forgeries made with valid stolen keys reach the college.',
     'A security evaluation of 4 honest cases and 16 attacks against the original design and Models A–C, executed with the platform\'s own verification code.',
     'Performance and cost measurements on a local machine and on the deployed system over the public internet, including real gas on Sepolia and a comparison with per-document on-chain storage.',
     'Engineering findings for practitioners: a sub-tree cache that makes log proofs logarithmic in practice, and a cost model for choosing the anchoring batch size.',
@@ -226,6 +229,8 @@ const related = [
     ['Rewritten history detected', 'No', 'Yes', 'With witness', 'Yes'],
     ['Late-joining verifier protected', 'No', 'Yes', 'No', 'Yes'],
     ['Backdating with retired key', 'No', 'Yes', 'No', 'Yes'],
+    ['Hidden revocation detected', 'No', 'Yes', 'With monitor', 'Yes'],
+    ['Issuer alerted to forgeries', 'No', 'No', 'With monitor', 'Yes'],
     ['On-chain writes per document', '0', '1', '0', '1/b'],
     ['Personal data on chain', '–', 'Hash per record', '–', 'Root hash only'],
   ], [2.2, 1.2, 1.4, 1.4, 1.2]),
@@ -271,6 +276,8 @@ const modelB = [
   P('EduBridge stores the last STH it accepted. On every import it (i) verifies the new STH with the log key it first saw; (ii) requires *n*_{new} ≥ *n*_{old}; (iii) verifies a consistency proof from the old tree to the new one; and (iv) verifies inclusion proofs for the key-certificate leaf and the record leaf. Any failure raises a persistent alarm, and records go to manual review until an administrator investigates and resets the witness.'),
   H2('C', 'Logarithmic Proof Generation'),
   P('Computing a proof by recomputing sub-tree roots costs O(*n*) hashes. In an append-only tree, however, every complete aligned sub-tree of size 2^{k} never changes once filled. EduVault therefore caches these roots and keeps a leaf-to-position map, so each proof needs about log_{2} *n* new hashes. The proofs are byte-for-byte identical to uncached ones; Section IX-B quantifies the effect.'),
+  H2('D', 'Verified Copy of the Log'),
+  P('Inclusion proofs show that a record *is* in the log, but nothing proves that a revocation is *not* there. EduBridge therefore keeps its own copy of the log, as CT monitors do [7]. After the witness checks, it downloads only the new entries, rebuilds each leaf from the entry data rather than trusting the server\'s hashes, and stores them only if all leaves rebuild the signed root. From this copy it answers two questions that EduVault\'s other answers cannot override: whether the record has a revocation entry, and whether its key was retired before the record\'s issue date. Either one rejects the record, and entries that do not rebuild the root raise an alarm.'),
 ];
 
 const modelC = [
@@ -280,14 +287,16 @@ const modelC = [
   H2('B', 'Fork Check and Backdating Check'),
   P('EduBridge reads anchors directly from the chain through its own RPC endpoint. *Fork check:* for the latest anchor (*n*_{a}, *r*_{a}), the current STH must satisfy *n* ≥ *n*_{a} and be consistent with *r*_{a}. Because anchors are public, this also protects a verifier that has no stored history. *Backdating check:* for a record with claimed issue time *t*, let *a*^{*} be the first anchor with'),
   EQ('*τ*(*a*^{*}) ≥ *t* + *g*,  with  *g* > Δ', 2),
-  P('found by binary search in O(log *m*) contract reads for *m* anchors. The record\'s leaf must be in the tree of size *n*(*a*^{*}). If no such anchor exists yet, the record is recent and is accepted as pending. Model B cannot provide this guarantee: a compromised EduVault can append a forged record today with a past date, because log order is not time. Block time is not under EduVault\'s control.', { noIndent: true }),
-  H2('C', 'Privacy'),
+  P('found by binary search in O(log *m*) contract reads for *m* anchors. The record\'s leaf must be in the tree of size *n*(*a*^{*}). If no such anchor exists yet, the record is recent and is accepted as pending. Model B cannot provide this guarantee: a compromised EduVault can append a forged record today with a past date, because log order is not time. Block time is not under EduVault\'s control. *Stale-anchor rule:* if the log has grown but the newest anchor is older than *g*, the record is sent to review, so EduVault cannot avoid the checks by no longer anchoring. EduVault anchors about a minute after the log changes and at most once per Δ, which keeps honest operation well inside *g*.', { noIndent: true }),
+  H2('C', 'Issuer Log Monitor'),
+  P('An attacker who controls EduVault *and* holds a valid key can produce records that every verifier check accepts. Only the college can tell that it did not make them. EduVault\'s website therefore offers each college a log monitor that runs in the college\'s browser. It checks the signed tree head, downloads all entries and rebuilds the root, reads the newest anchor *directly from the chain*, and compares every key certificate and record under the college\'s name with a local journal of the keys the college created or opened and the records it signed. Without anchors (Model B), a compromised EduVault could show the college a log without the forgeries — a split view. With anchors, the log shown to the college must contain the anchored history, and the stale-anchor rule forces the forgery into an anchor within *g*; the forgery is therefore either visible to the college or the log fails the chain comparison.'),
+  H2('D', 'Privacy'),
   P('Only log roots are written on chain, and log leaves contain identifiers and hashes but no names or marks. Records themselves stay off chain and can be deleted, which keeps the design compatible with erasure obligations under the DPDP Act [25].'),
 ];
 
 const impl = [
   H1('VIII', 'Implementation and Experimental Setup'),
-  P('Table III lists the implementation. The platform has 188 automated tests, covering the APIs, the Merkle code, the contract and the machine-learning service. The anchor contract is deployed on Ethereum Sepolia at 0x1Dd5…901a.'),
+  P('Table III lists the implementation. The platform has 195 automated tests, covering the APIs, the Merkle code and the college audit, the contract and the machine-learning service. The anchor contract is deployed on Ethereum Sepolia at 0x1Dd5…901a.'),
   ...TABLE('III', 'Implementation', ['Component', 'Technology'], [
     ['Web apps', 'React 18, TypeScript, Tailwind CSS (Vercel)'],
     ['APIs', 'Node.js 20, Express 5, MongoDB Atlas (Render)'],
@@ -296,33 +305,33 @@ const impl = [
     ['Transparency log', 'RFC 6962 Merkle tree, shared TypeScript package'],
     ['Smart contract', 'Solidity 0.8.24, Hardhat 2.30, ethers 6'],
     ['Public network', 'Ethereum Sepolia test network (chain 11155111)'],
-    ['Tests', 'Vitest, Supertest, Hardhat tests (188 in total)'],
+    ['Tests', 'Vitest, Supertest, Hardhat tests (195 in total)'],
   ], [1.3, 3.2]),
-  P('Four experiments were run. **E1 (security):** a simulated EduVault produces real Ed25519 signatures, certificates, Merkle proofs and anchors, and EduBridge\'s production verification modules are loaded directly with an in-memory database. Every scenario is run against every design on fresh state; where relevant, EduBridge first verifies an honest record so that it has history. Outcomes are *Blocked* (rejected), *Flagged* (sent to review), *Publicly logged* (accepted but recorded in the public log) or *Undetected*. **E2 (performance):** medians of 50 verifications and of 200–2,000 repetitions for primitives, on an Intel Core i7-1165G7 laptop with 16 GB RAM, Windows 11 and Node.js 20. **E3 (cost):** exact gas on a local EVM, against a baseline contract that stores every record hash. **E4 (live):** read-only measurements of the deployed system over the public internet (EduVault on Render, the public Sepolia RPC), 20 repetitions each, after a warm-up request to exclude cold starts.', { before: 60 }),
+  P('Four experiments were run. **E1 (security):** a simulated EduVault produces real Ed25519 signatures, certificates, Merkle proofs and anchors, and EduBridge\'s production verification modules are loaded directly with an in-memory database. Every scenario is run against every design on fresh state; where relevant, EduBridge first verifies an honest record so that it has history. An attacker who controls EduVault is assumed to keep anchoring, so that the stale-anchor rule does not reveal it. The college monitor is evaluated with the same shared audit function the website runs. Outcomes are *Blocked* (rejected), *Flagged* (sent to review), *Monitor alert* (accepted at import, but the college\'s monitor raises an alert), *Publicly logged* (accepted but recorded in the public log) or *Undetected*. **E2 (performance):** medians of 50 verifications and of 200–2,000 repetitions for primitives, on an Intel Core i7-1165G7 laptop with 16 GB RAM, Windows 11 and Node.js 20. **E3 (cost):** exact gas on a local EVM, against a baseline contract that stores every record hash. **E4 (live):** read-only measurements of the deployed system over the public internet (EduVault on Render, the public Sepolia RPC), 20 repetitions each, after a warm-up request to exclude cold starts.', { before: 60 }),
 ];
 
 const resultsA = [
   H1('IX', 'Results and Discussion'),
   H2('A', 'Security'),
   P('Fig. 2 shows every scenario against every design, and Fig. 3 summarises the attacks. Design 0 stops only tampering by a student or outsider (T1–T3). Model A additionally blocks a swapped registry key, a self-made root and theft of the server database (T5–T7), and it flags a fake college and a new key certified with a stolen root for a known college (T4, T8). The attacks left to Model A all involve an attacker who controls EduVault and either holds valid keys or manipulates revocations and history.'),
-  P('Model B flags rewritten history, rollback and forgeries kept out of the log (T12, T14, T16), and turns T9, T10, T11 and T13 into publicly logged events that an audit can find later. It misses T15, where a rewritten log is shown to a verifier that joins later — the classic equivocation problem of transparency logs. Model C flags T15 through the fork check and T11 through the backdating check, leaving no attack undetected. T9, T10 and T13 remain accepted but logged under B and C, because the attacker holds genuinely valid credentials; turning evidence into detection requires colleges to monitor the log, which we leave to future work. All designs accept every genuine record. Models A–C send an honest key rotation (H4) to review, which is the operational price of pinning.'),
+  P('Model B flags rewritten history, rollback and forgeries kept out of the log (T12, T14, T16), and its verified copy of the log rejects a revoked record that EduVault presents as valid (T13). It turns T9, T10 and T11 into publicly logged events that an audit can find later, and it misses T15, where a rewritten log is shown to a verifier that joins later — the classic equivocation problem of transparency logs. Model C flags T15 through the fork check and T11 through the backdating check, so it stops 14 of the 16 attacks at import. The remaining two, T9 and T10, use genuinely valid keys, so no verifier check can reject them; under Model C the affected college\'s monitor raises an alert in both, because the log it is shown must contain the anchored forgery. No attack is undetected under Model C, and the monitor raised no alert in any honest case. All designs accept every genuine record. Models A–C send an honest key rotation (H4) to review, which is the operational price of pinning.'),
 ];
 const resultsB = [
   H2('B', 'Performance'),
-  P('Table IV shows that the cryptography is cheap: signing takes 0.15 ms and a full Model A certificate-and-signature check 0.82 ms. Fig. 4(a) shows EduBridge\'s own processing per verification, including its database look-ups, with a zero-latency network: 1.8 ms for Design 0, 16.4 ms for A and about 32 ms for B and C. The number of network requests grows from 1 (Design 0 and A) to 5 (B) and 10 (C), and on a real network this, not computation, dominates.'),
+  P('Table IV shows that the cryptography is cheap: signing takes 0.05 ms and a full Model A certificate-and-signature check 0.25 ms. Fig. 4(a) shows EduBridge\'s own processing per verification, including its database look-ups and the verified log copy, with a zero-latency network: 0.5 ms for Design 0, 7.1 ms for A and about 17 ms for B and C. The number of network requests grows from 1 (Design 0 and A) to 5 (B) and 10 (C), and on a real network this, not computation, dominates.'),
   ...TABLE('IV', 'Cryptographic Operations (median, ms)', ['Operation', 'Median', '95th pct.'], [
-    ['SHA-256 of a 300 KB PDF', '0.73', '1.20'],
-    ['SHA-256 of the canonical record', '0.006', '0.013'],
-    ['Ed25519 sign', '0.15', '0.31'],
-    ['Ed25519 verify', '0.40', '0.75'],
-    ['Model A check (certificate + record)', '0.82', '1.57'],
+    ['SHA-256 of a 300 KB PDF', '0.23', '0.39'],
+    ['SHA-256 of the canonical record', '0.003', '0.005'],
+    ['Ed25519 sign', '0.05', '0.11'],
+    ['Ed25519 verify', '0.13', '0.37'],
+    ['Model A check (certificate + record)', '0.25', '0.60'],
   ], [2.6, 0.9, 0.9]),
-  P('Table V and Fig. 5 show how the log scales. Proof size grows with log_{2} *n*: an inclusion proof is 17 hashes (544 bytes) at 100,000 entries, and verification stays below 0.6 ms. Without the cache, generating a proof grows linearly to 4.07 s at 100,000 entries, which would make EduVault slow under load. With the sub-tree cache it stays near 0.1 ms at every size, a speed-up of up to 29,710×, and updating the tree head after an append takes 0.31 ms.'),
+  P('Table V and Fig. 5 show how the log scales. Proof size grows with log_{2} *n*: an inclusion proof is 17 hashes (544 bytes) at 100,000 entries, and verification stays below 0.4 ms. Without the cache, generating a proof grows linearly to 1.81 s at 100,000 entries, which would make EduVault slow under load. With the sub-tree cache it stays at or below 0.15 ms at every size, a speed-up of up to 11,875×, and updating the tree head after an append takes 0.34 ms.'),
   ...TABLE('V', 'Merkle Proof Generation and Size', ['Entries', 'No cache (ms)', 'Cache (ms)', 'Verify (ms)', 'Proof size'], [
-    ['100', '3.46', '0.042', '0.23', '7 / 224 B'],
-    ['1,000', '40.1', '0.134', '0.33', '10 / 320 B'],
-    ['10,000', '426', '0.112', '0.47', '14 / 448 B'],
-    ['100,000', '4,070', '0.137', '0.56', '17 / 544 B'],
+    ['100', '0.97', '0.013', '0.08', '7 / 224 B'],
+    ['1,000', '16.7', '0.047', '0.11', '10 / 320 B'],
+    ['10,000', '161', '0.034', '0.20', '14 / 448 B'],
+    ['100,000', '1,810', '0.152', '0.31', '17 / 544 B'],
   ], [1.0, 1.1, 0.9, 0.9, 1.1]),
 ];
 const resultsC = [
@@ -342,29 +351,30 @@ const resultsC = [
 ];
 const resultsD = [
   H2('D', 'Live Deployment'),
-  P('Table VII and Fig. 4(b) report the deployed system over the internet. Each request to EduVault or to the public Sepolia RPC takes 133–171 ms at the median (Fig. 7). One verification therefore takes a median of 134 ms with Model A (one request), 433 ms with B (four requests) and 1,106 ms with C (eight requests), and every signature and proof verified correctly in all runs. Model C\'s extra time comes from reading anchors; EduBridge only reads the chain, so a slow network never delays EduVault\'s writes. Verification happens once per imported document, so about one second is acceptable for this workflow. At the time of measurement the live log held a small number of entries; because proof sizes grow only logarithmically, latency is dominated by round trips rather than log size.'),
+  P(`Table VII and Fig. 4(b) report the deployed system over the internet. Each request to EduVault or to the public Sepolia RPC takes ${reqRange} ms at the median (Fig. 7). One verification therefore takes a median of ${fmt(e2e.A.medianMs)} ms with Model A (${e2e.A.requests} request), ${fmt(e2e.B.medianMs)} ms with B (${e2e.B.requests} requests, including the download of new log entries) and ${fmt(e2e.C.medianMs)} ms with C (${e2e.C.requests} requests), and every signature and proof verified correctly in all runs. Model C\'s extra time comes from reading anchors; EduBridge only reads the chain, so a slow network never delays EduVault\'s writes. Verification happens once per imported document, so between one and two seconds is acceptable for this workflow. At the time of measurement the live log held ${live.log.treeSize} entries; because proof sizes grow only logarithmically and the copy is updated incrementally, latency is dominated by round trips rather than log size.`),
   ...TABLE('VII', 'Live End-to-End Verification over the Internet', ['Design', 'Requests', 'Median (ms)', '95th pct. (ms)', 'Proofs valid'], live.endToEnd.map((e) => [e.model, e.requests, fmt(e.medianMs), fmt(e.p95Ms), e.proofsValid ? 'Yes' : 'No']), [0.8, 0.9, 1.0, 1.1, 1.0]),
 ];
 
 const discussion = [
   H1('X', 'Discussion'),
   H2('A', 'When Is a Blockchain Needed?'),
-  P('The results support a graded recommendation (Table VIII). Model A should be the default: it is almost free and removes the most damaging single-breach attacks. Model B adds public evidence and protection of history for three extra requests and no fees. Model C is justified when verifiers may join late or do not retain history, or when backdating with retired keys is a realistic threat, for example in a multi-partner scholarship ecosystem with long-lived records. Batching then keeps the on-chain cost to a fraction of per-record designs.'),
+  P('The results support a graded recommendation (Table VIII). Model A should be the default: it is almost free and removes the most damaging single-breach attacks. Model B adds public evidence and protection of history for three extra requests and no fees. Model C is justified when verifiers may join late or do not retain history, when backdating with retired keys is a realistic threat, or when colleges must be alerted reliably to forgeries made with stolen keys, for example in a multi-partner scholarship ecosystem with long-lived records. Batching then keeps the on-chain cost to a fraction of per-record designs.'),
   ...TABLE('VIII', 'Recommended Deployment Profiles', ['Setting', 'Design', 'Reason'], [
     ['Single verifier, low risk', 'A', 'Stops 8 of 16 attacks, no fees'],
     ['Audits required', 'B', 'History checked; forgeries leave evidence'],
     ['Many or new verifiers', 'C', 'Fork check without stored history'],
     ['Long-lived records, key theft', 'C', 'Backdating check uses block time'],
+    ['Colleges must see forgeries', 'C + monitor', 'Log checked against the chain'],
   ], [1.6, 0.6, 2.3]),
   H2('B', 'Operational Trade-offs'),
   P('Pinning requires an administrator decision on each key rotation. The root key and the colleges\' key files must be kept safe, and a lost key requires re-certification. The operator wallet is a server secret, although its power is limited to appending anchors. Every additional layer adds a dependency, and the implementation fails closed: when the log or the chain cannot be reached, the record is marked "service unavailable" rather than accepted.'),
   H2('C', 'Limitations and Threats to Validity'),
-  P('The attacks were executed against a simulation that uses the production verification code, not as a penetration test of the live deployment. Only one verifier was evaluated; the gossip benefits of several witnesses were not measured. The live log was small, and Sepolia is a test network whose gas schedule may differ from main networks, as the local/Sepolia difference shows. Local timings vary between runs on a laptop; we therefore report medians and 95th percentiles, and the security outcomes and gas values are deterministic. No user study of key handling by college staff was conducted.'),
+  P('The attacks were executed against a simulation that uses the production verification code, not as a penetration test of the live deployment. Only one verifier was evaluated; the gossip benefits of several witnesses were not measured. The live log was small, and Sepolia is a test network whose gas schedule may differ from main networks, as the local/Sepolia difference shows. Local timings vary between runs on a laptop; we therefore report medians and 95th percentiles, and the security outcomes and gas values are deterministic. The college monitor only helps if colleges run it and keep their journals in step across computers; it detects stolen-key forgeries after import, not before. No user study of key handling by college staff was conducted.'),
 ];
 
 const conclusion = [
   H1('XI', 'Conclusion and Future Work'),
-  P('We showed how to remove a document locker as the single point of trust in credential verification, in three cumulative layers implemented in a deployed sponsorship platform. College-held keys with an offline root and pinning stop most attacks at negligible cost. A witnessed transparency log protects history and turns the remaining attacks into public evidence. Blockchain anchoring closes the last two gaps — backdating with retired keys and equivocation towards new verifiers — and costs a fraction of per-record on-chain storage when anchors are batched. Future work includes log monitoring by colleges, gossip among several verifiers, a threshold root key held by multiple officials, export as W3C Verifiable Credentials, a cost study on main networks and layer-2 chains, and a user study of key handling.'),
+  P('We showed how to remove a document locker as the single point of trust in credential verification, in three cumulative layers implemented in a deployed sponsorship platform. College-held keys with an offline root and pinning stop most attacks at negligible cost. A witnessed transparency log with a verified copy at the verifier protects history and hidden revocations and turns the remaining attacks into public evidence. Blockchain anchoring closes the remaining gaps — backdating with retired keys, equivocation towards new verifiers and split views towards colleges — and costs a fraction of per-record on-chain storage when anchors are batched; with the college monitor, every attack in our evaluation is either stopped at import or reported to the affected college. Future work includes automatic alerts from the monitor to verifiers, gossip among several verifiers, a threshold root key held by multiple officials, export as W3C Verifiable Credentials, a cost study on main networks and layer-2 chains, and a user study of key handling.'),
 ];
 
 const references = [
@@ -424,7 +434,7 @@ const doc = new Document({
     twoCol([...abstract, ...intro, ...related, ...model]),
     oneCol(FIGURE('fig1_architecture', 'Fig. 1. Architecture. Tags show the layer each component belongs to: A (issuer-held keys, root certificates, pinning), B (witnessed transparency log) and C (blockchain anchoring). EduBridge keeps its own copy of the root public key and the chain address.', WIDE)),
     twoCol([...modelA, ...modelB, ...modelC, ...impl, ...resultsA]),
-    oneCol(FIGURE('fig2_security_matrix', 'Fig. 2. Security matrix: 4 honest cases (H1–H4) and 16 attacks (T1–T16) against the original design (0) and Models A–C, executed with EduBridge’s verification code. Darker cells mean stronger protection; hatched cells are honest records sent to review.', WIDE)),
+    oneCol(FIGURE('fig2_security_matrix', 'Fig. 2. Security matrix: 4 honest cases (H1–H4) and 16 attacks (T1–T16) against the original design (0) and Models A–C, executed with EduBridge’s verification code. Darker cells mean stronger protection (Monitor alert: accepted at import but reported to the affected college); hatched cells are honest records sent to review.', WIDE)),
     twoCol([...FIGURE('fig3_security_summary', 'Fig. 3. Outcome of the 16 attacks per design.', 3.4), ...resultsB]),
     oneCol([
       ...FIGURE('fig4_latency', 'Fig. 4. Verification time per design: (a) EduBridge’s own processing with a simulated zero-latency network (median, bar; 95th percentile, whisker; number of network requests); (b) end-to-end over the internet against the deployed system and Ethereum Sepolia.', WIDE),

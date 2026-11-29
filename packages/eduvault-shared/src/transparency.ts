@@ -262,3 +262,68 @@ export interface AnchorsResponse {
   chain: { name: string; contract: string; explorerUrl?: string; chainId?: number } | null;
   items: AnchorRecordDTO[];
 }
+
+/* ------------------------------------------------------- Issuer log monitor */
+
+/**
+ * What a college checks in the public log (pure function, shared by the EduVault website and the
+ * experiments). The college compares the log with what only it knows: the public keys of its own key
+ * files and the hashes of the marksheets it signed. Anything else under its name is an alert.
+ * Leaves are rebuilt from the entry data, so a server cannot show entries that differ from the signed root.
+ */
+export interface LogAuditInput {
+  entries: LogEntryData[];
+  head: { treeSize: number; rootHash: string };
+  /** Newest blockchain anchor, read directly from the chain (Model C). */
+  anchor?: { treeSize: number; rootHash: string };
+  institutionId: string;
+  knownPublicKeys: string[];
+  knownDocumentHashes: string[];
+}
+
+export interface LogAudit {
+  /** The entries rebuild exactly the signed tree head. */
+  entriesMatchHead: boolean;
+  /** The log contains the newest blockchain anchor unchanged. NONE = no anchor given. */
+  anchor: 'MATCH' | 'MISMATCH' | 'BEHIND' | 'NONE';
+  keys: { index: number; keyId: string; publicKey: string; known: boolean; retiredAt?: string }[];
+  issued: { index: number; documentId: string; documentHash: string; keyId: string; known: boolean; revoked: boolean }[];
+  unknownKeys: number;
+  unknownDocuments: number;
+}
+
+export function auditLog(input: LogAuditInput, hash: HashFn, cache?: SubtreeCache): LogAudit {
+  const leaves = input.entries.map((e) => leafHashOf(e, hash));
+  const entriesMatchHead = leaves.length === input.head.treeSize && merkleRoot(leaves, hash, cache) === input.head.rootHash;
+  let anchor: LogAudit['anchor'] = 'NONE';
+  if (input.anchor) {
+    if (leaves.length < input.anchor.treeSize) anchor = 'BEHIND';
+    else anchor = merkleRoot(leaves.slice(0, input.anchor.treeSize), hash) === input.anchor.rootHash ? 'MATCH' : 'MISMATCH';
+  }
+  const knownKeys = new Set(input.knownPublicKeys);
+  const knownDocs = new Set(input.knownDocumentHashes);
+  const retired = new Map<string, string>();
+  const revoked = new Set<string>();
+  for (const e of input.entries) {
+    if (e.institutionId !== input.institutionId) continue;
+    if (e.type === 'KEY_RETIRED') retired.set(e.keyId, e.retiredAt);
+    if (e.type === 'MARKSHEET_REVOKED') revoked.add(e.documentHash);
+  }
+  const keys: LogAudit['keys'] = [];
+  const issued: LogAudit['issued'] = [];
+  input.entries.forEach((e, index) => {
+    if (e.institutionId !== input.institutionId) return;
+    if (e.type === 'KEY_CERTIFIED') keys.push({ index, keyId: e.keyId, publicKey: e.publicKey, known: knownKeys.has(e.publicKey), retiredAt: retired.get(e.keyId) });
+    if (e.type === 'MARKSHEET_ISSUED') {
+      issued.push({ index, documentId: e.documentId, documentHash: e.documentHash, keyId: e.keyId, known: knownDocs.has(e.documentHash), revoked: revoked.has(e.documentHash) });
+    }
+  });
+  return {
+    entriesMatchHead,
+    anchor,
+    keys,
+    issued,
+    unknownKeys: keys.filter((k) => !k.known).length,
+    unknownDocuments: issued.filter((d) => !d.known).length,
+  };
+}

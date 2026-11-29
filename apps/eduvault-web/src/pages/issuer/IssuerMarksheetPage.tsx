@@ -11,6 +11,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Field, Textarea } from '@/components/ui/input';
 import { useAuth } from '@/context/AuthContext';
 import { getErrorMessage } from '@/lib/api';
+import { journalDocument } from '@/lib/journal';
 import { signHash, useOpenedKey } from '@/lib/keyfile';
 import { useLoad, vaultApi } from '@/lib/vault';
 
@@ -33,7 +34,10 @@ export default function IssuerMarksheetPage() {
     if (prepared.keyId !== signingKey.keyId) {
       throw new Error(`The open key file is ${signingKey.keyId}, but your institution’s active key is ${prepared.keyId}.`);
     }
-    setData(await vaultApi.issue(id, await signHash(prepared.documentHash, signingKey.secretKey)));
+    const issued = await vaultApi.issue(id, await signHash(prepared.documentHash, signingKey.secretKey));
+    // Recorded here so the log monitor can tell this college's marksheets from any made in its name elsewhere.
+    if (issued.documentId && issued.signature) journalDocument(user!.institution!.id, issued.documentId, issued.signature.documentHash);
+    setData(issued);
     toast.success('Marksheet issued and signed');
   };
 

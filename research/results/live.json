@@ -21,38 +21,38 @@
   "requests": [
     {
       "request": "EduVault: registry entry (GET /api/registry/issuers/:id)",
-      "medianMs": 145.78770000000077,
-      "p95Ms": 220.5222000000067,
+      "medianMs": 200.92980000001262,
+      "p95Ms": 384.21169999999984,
       "n": 20
     },
     {
       "request": "EduVault: signed tree head (GET /api/log/sth)",
-      "medianMs": 135.57069999999658,
-      "p95Ms": 450.24409999999625,
+      "medianMs": 145.45969999999215,
+      "p95Ms": 241.63300000000163,
       "n": 20
     },
     {
       "request": "EduVault: inclusion proof",
-      "medianMs": 133.30400000000373,
-      "p95Ms": 224.01849999999104,
+      "medianMs": 161.08130000000529,
+      "p95Ms": 232.52000000000407,
       "n": 20
     },
     {
       "request": "EduVault: consistency proof",
-      "medianMs": 157.53190000000177,
-      "p95Ms": 294.31769999998505,
+      "medianMs": 178.56080000000657,
+      "p95Ms": 209.70730000000913,
       "n": 20
     },
     {
       "request": "Sepolia RPC: anchorCount()",
-      "medianMs": 165.30379999999423,
-      "p95Ms": 301.9081999999762,
+      "medianMs": 160.20720000000438,
+      "p95Ms": 239.15669999999227,
       "n": 20
     },
     {
       "request": "Sepolia RPC: anchorAt(i)",
-      "medianMs": 171.12749999997322,
-      "p95Ms": 253.1020000000135,
+      "medianMs": 179.58809999999357,
+      "p95Ms": 284.0188999999955,
       "n": 20
     }
   ],
@@ -61,24 +61,24 @@
       "model": "A",
       "requests": 1,
       "proofsValid": true,
-      "medianMs": 133.800900000002,
-      "p95Ms": 229.69029999998747,
+      "medianMs": 176.5914000000048,
+      "p95Ms": 240.59799999999814,
       "n": 20
     },
     {
       "model": "B",
-      "requests": 4,
+      "requests": 5,
       "proofsValid": true,
-      "medianMs": 432.6294999999809,
-      "p95Ms": 507.74969999998575,
+      "medianMs": 611.6995000000024,
+      "p95Ms": 672.106500000009,
       "n": 20
     },
     {
       "model": "C",
-      "requests": 8,
+      "requests": 9,
       "proofsValid": true,
-      "medianMs": 1105.8852999999945,
-      "p95Ms": 1364.482399999979,
+      "medianMs": 1381.177400000015,
+      "p95Ms": 1637.3226999999897,
       "n": 20
     }
   ],

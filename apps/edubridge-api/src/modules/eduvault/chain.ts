@@ -94,9 +94,15 @@ export async function checkChain(sth: SignedTreeHead, documentEntry: LogEntryDat
   }
   if (!consistent) return { ...base, problem: 'CHAIN_MISMATCH' };
 
+  // EduVault must keep anchoring. If its log grew but nothing was anchored for longer than the grace
+  // period, the new entries may be shown only to some parties (for example hidden from colleges' monitors).
+  const graceMs = env.ANCHOR_GRACE_MINUTES * 60 * 1000;
+  if (sth.head.treeSize > latest.treeSize && Date.now() - +new Date(latest.timestamp) > graceMs) {
+    return { ...base, problem: 'STALE_ANCHOR' };
+  }
+
   // 2. Backdating: the first anchor made after issue time + grace must already contain the marksheet.
   const leaf = leafHashOf(documentEntry, H);
-  const graceMs = env.ANCHOR_GRACE_MINUTES * 60 * 1000;
   const due = await firstAnchorAtOrAfter(+new Date(issuedAt) + graceMs, count);
   if (due) {
     if (!(await inTree(leaf, due))) return { ...base, problem: 'BACKDATED', dueAnchorAt: due.timestamp };

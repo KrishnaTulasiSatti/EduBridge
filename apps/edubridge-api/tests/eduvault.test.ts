@@ -50,10 +50,16 @@ const YEAR = 365 * 24 * 3600 * 1000;
 const Hb = (d: Uint8Array) => new Uint8Array(crypto.createHash('sha256').update(d).digest());
 const log = {
   key: newKey(),
-  leaves: [] as string[],
+  /** The entries themselves; leaves are derived from them, as in EduVault. */
+  entries: [] as LogEntryData[],
+  /** Lets a test serve entries that differ from the signed log (an equivocating server). */
+  served: null as LogEntryData[] | null,
+  get leaves() {
+    return this.entries.map((e) => leafHashOf(e, Hb));
+  },
   add(data: LogEntryData) {
     const leaf = leafHashOf(data, Hb);
-    if (!this.leaves.includes(leaf)) this.leaves.push(leaf);
+    if (!this.leaves.includes(leaf)) this.entries.push(data);
   },
   head(): SignedTreeHead {
     const head = { schema: 'eduvault.tree-head/v1' as const, treeSize: this.leaves.length, rootHash: merkleRoot(this.leaves, Hb), timestamp: new Date().toISOString() };
@@ -187,6 +193,11 @@ beforeEach(() => {
     return { leafIndex, treeSize: size, path: inclusionPath(leafIndex, log.leaves.slice(0, size), Hb) };
   });
   vi.spyOn(vaultClient, 'consistencyProof').mockImplementation(async (first, second) => ({ first, second, path: consistencyPath(first, log.leaves.slice(0, second), Hb) }));
+  vi.spyOn(vaultClient, 'logEntries').mockImplementation(async (start, limit) => {
+    const list = log.served ?? log.entries;
+    const items = list.slice(start, start + limit).map((data, i) => ({ index: start + i, data, leafHash: leafHashOf(data, Hb), createdAt: new Date().toISOString() }));
+    return { items, total: list.length };
+  });
 });
 
 describe('matching rules', () => {
@@ -403,15 +414,15 @@ describe('Verify using EduVault', () => {
     });
 
     it('raises an alarm when EduVault rewrites its history', async () => {
-      const original = [...log.leaves];
-      log.leaves[0] = 'f'.repeat(64);
+      const original = [...log.entries];
+      log.entries[0] = { type: 'KEY_RETIRED', institutionId: INSTITUTION_ID, keyId: 'rewritten', retiredAt: new Date(0).toISOString() };
       const doc = await importOnce(signed(payload()), 'j');
       expect(doc.status).toBe('REVIEW_REQUIRED');
       expect(doc.verification.transparency.problem).toBe('FORKED');
       expect((await witness()).alarm).toMatchObject({ reason: 'FORKED' });
 
       // The alarm stays, even if EduVault shows the old history again, until an admin resets it.
-      log.leaves = original;
+      log.entries = original;
       expect((await importOnce(signed(payload()), 'k')).verification.transparency.problem).toBe('FORKED');
       expect((await reset()).status).toBe(200);
       expect((await importOnce(signed(payload()), 'l')).status).toBe('VERIFIED');
@@ -427,10 +438,44 @@ describe('Verify using EduVault', () => {
 
     it('raises an alarm when entries disappear', async () => {
       await importOnce(signed(payload()), 'n');
-      const removed = log.leaves.pop()!;
+      const removed = log.entries.pop()!;
       expect((await importOnce(signed(payload(), privateKey, MARKSHEET_PDF, 'KVCE-TEST-1', false), 'o')).verification.transparency.problem).toBe('SHRUNK');
-      log.leaves.push(removed);
+      log.entries.push(removed);
       await reset();
+    });
+
+    it('rejects a marksheet whose revocation EduVault hides, using its own verified copy of the log', async () => {
+      const pkg = signed(payload({ documentId: 'EVM-2026-000901' }));
+      log.add({ type: 'MARKSHEET_REVOKED', institutionId: INSTITUTION_ID, documentId: 'EVM-2026-000901', documentHash: pkg.document.signature.documentHash });
+      // EduVault still answers "ISSUED".
+      const doc = await importOnce(pkg, 'x');
+      expect(pkg.document.status).toBe('ISSUED');
+      expect(doc.status).toBe('REJECTED');
+      expect(doc.verification.transparency).toMatchObject({ revokedInLog: true });
+    });
+
+    it('rejects a marksheet signed after a retirement that only the log shows', async () => {
+      const k9 = newKey();
+      const key9 = loggedKey(k9, 'KVCE-TEST-9');
+      log.add({ type: 'KEY_RETIRED', institutionId: INSTITUTION_ID, keyId: 'KVCE-TEST-9', retiredAt: new Date(Date.now() - 3600_000).toISOString() });
+      // The registry still shows the key as active.
+      vi.spyOn(vaultClient, 'getIssuer').mockResolvedValue(withKeys(key9));
+      const doc = await importOnce(signed(payload({ documentId: 'EVM-2026-000902' }), k9, MARKSHEET_PDF, 'KVCE-TEST-9'), 'y');
+      expect(doc.status).toBe('REJECTED');
+      expect(doc.verification.transparency.keyRetiredInLog).toBeTruthy();
+    });
+
+    it('raises an alarm when the entries served do not rebuild the signed log', async () => {
+      const pkg = signed(payload({ documentId: 'EVM-2026-000903' }));
+      // A split view: the signed root covers the real entries, but different entries are served.
+      log.served = log.entries.map((e, i) => (i === log.entries.length - 1 ? { ...e, documentId: 'EVM-2026-999999' } as LogEntryData : e));
+      const doc = await importOnce(pkg, 'z');
+      expect(doc.status).toBe('REVIEW_REQUIRED');
+      expect(doc.verification.transparency.problem).toBe('BAD_ENTRIES');
+      expect((await witness()).alarm).toMatchObject({ reason: 'BAD_ENTRIES' });
+      log.served = null;
+      await reset();
+      expect((await importOnce(pkg, 'A')).status).toBe('VERIFIED');
     });
 
     it('reports the service as unavailable when the log cannot be reached', async () => {
@@ -520,6 +565,14 @@ describe('Verify using EduVault', () => {
       expect((await importOnce(pkg, 'u')).verification.chain.problem).toBe('CHAIN_MISMATCH');
       set(anchorAt(log.leaves.length + 5, HOUR, 'cd'.repeat(32)));
       expect((await importOnce(pkg, 'v')).verification.chain.problem).toBe('BEHIND_CHAIN');
+    });
+
+    it('flags EduVault when its log grew but anchoring stopped', async () => {
+      const pkg = signed(payload({ documentId: 'EVM-2026-001005' }));
+      set(anchorAt(log.leaves.length - 1, 3 * HOUR));
+      const doc = await importOnce(pkg, 'B');
+      expect(doc.status).toBe('REVIEW_REQUIRED');
+      expect(doc.verification.chain.problem).toBe('STALE_ANCHOR');
     });
 
     it('reports the service as unavailable when the chain cannot be reached', async () => {

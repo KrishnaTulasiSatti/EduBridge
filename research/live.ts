@@ -7,6 +7,7 @@ import {
   ANCHOR_ABI,
   canonicalJson,
   leafHashOf,
+  merkleRoot,
   verifyConsistency,
   verifyInclusion,
   type ConsistencyProof,
@@ -149,7 +150,12 @@ export async function runLive(repeats = 20): Promise<LiveResult> {
         get<InclusionProof>(`/api/log/proof/inclusion?leafHash=${keyLeaf}&treeSize=${n}`),
       ]);
       requests += 2;
-      const ok = headSigned(sth) && consOk && verifyInclusion(docLeaf, incD, sth.head.rootHash, H) && verifyInclusion(keyLeaf, incK, sth.head.rootHash, H);
+      // EduBridge's verified copy: fetch the entries and rebuild the signed root (new entries only;
+      // measured here as a full download, the worst case for a small log).
+      const page = await get<{ items: LogEntryDTO[] }>(`/api/log/entries?start=0&limit=200`);
+      requests++;
+      const mirrorOk = page.items.length === n && merkleRoot(page.items.map((e) => leafHashOf(e.data, H)), H) === sth.head.rootHash;
+      const ok = headSigned(sth) && consOk && mirrorOk && verifyInclusion(docLeaf, incD, sth.head.rootHash, H) && verifyInclusion(keyLeaf, incK, sth.head.rootHash, H);
       return { requests, ok, sth };
     };
     const runC = async (prev: SignedTreeHead) => {

@@ -13,6 +13,7 @@ import {
 import type { LogWitnessDTO, TransparencyCheck } from '@edubridge/shared';
 import { authenticate, requireRole } from '../../middleware/auth';
 import { AUDIT_ACTIONS, audit } from '../audit/audit.service';
+import { MirrorUnavailable, resetMirror, retiredInLog, revokedInLog, syncMirror } from './mirror';
 import { VaultError, vaultClient } from './vaultClient';
 import { LOG_NOTES } from './verify';
 
@@ -157,7 +158,31 @@ export async function checkTransparency(
   if (problem) return { result: { treeSize: sth.head.treeSize, keyLogged: false, documentLogged: false, problem }, sth };
   const [keyLogged, documentLogged] = await Promise.all([provenInLog(keyEntry, sth), provenInLog(documentEntry, sth)]);
   const result: TransparencyCheck = { treeSize: sth.head.treeSize, keyLogged, documentLogged };
-  if (!keyLogged || !documentLogged) result.problem = 'NOT_LOGGED';
+  if (!keyLogged || !documentLogged) {
+    result.problem = 'NOT_LOGGED';
+    return { result, sth };
+  }
+  // Absence can only be checked against the entries themselves: keep a verified copy.
+  let entriesOk: boolean;
+  try {
+    entriesOk = await syncMirror(sth);
+  } catch (e) {
+    if (e instanceof MirrorUnavailable) throw new LogUnavailable(e.message);
+    throw e;
+  }
+  if (!entriesOk) {
+    await raiseAlarm('BAD_ENTRIES', sth, actorId, req);
+    result.problem = 'BAD_ENTRIES';
+    return { result, sth };
+  }
+  if (documentEntry.type === 'MARKSHEET_ISSUED') {
+    const [revoked, retired] = await Promise.all([
+      revokedInLog(documentEntry.institutionId, documentEntry.documentHash),
+      retiredInLog(documentEntry.institutionId, documentEntry.keyId),
+    ]);
+    if (revoked) result.revokedInLog = true;
+    if (retired) result.keyRetiredInLog = retired;
+  }
   return { result, sth };
 }
 
@@ -205,6 +230,8 @@ logWitnessRouter.post('/check', async (req, res) => {
 logWitnessRouter.post('/reset', async (req, res) => {
   const before = await LogWitness.findById('eduvault');
   await LogWitness.deleteOne({ _id: 'eduvault' });
+  // The copy is rebuilt from EduVault's current log on the next check.
+  await resetMirror();
   await audit({
     actorId: req.user!.id,
     actorRole: 'ADMIN',

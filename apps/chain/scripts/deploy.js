@@ -58,7 +58,11 @@ async function main() {
       ANCHOR_CONTRACT: address,
     });
     const bridge = setEnv(path.join(REPO, 'apps/edubridge-api/.env'), { CHAIN_RPC_URL: rpc, CHAIN_NAME: 'Local Hardhat chain', ANCHOR_CONTRACT: address });
-    console.log(`   Settings written to: ${[vault && 'apps/eduvault-api/.env', bridge && 'apps/edubridge-api/.env'].filter(Boolean).join(', ')}`);
+    // The college log monitor reads the chain from the browser.
+    const webEnv = path.join(REPO, 'apps/eduvault-web/.env.local');
+    if (!fs.existsSync(webEnv)) fs.writeFileSync(webEnv, '');
+    setEnv(webEnv, { VITE_CHAIN_RPC_URL: rpc, VITE_ANCHOR_CONTRACT: address });
+    console.log(`   Settings written to: ${[vault && 'apps/eduvault-api/.env', bridge && 'apps/edubridge-api/.env', 'apps/eduvault-web/.env.local'].filter(Boolean).join(', ')}`);
     console.log('   Restart the two APIs if they were already running.');
   } else {
     console.log('\nSet these by hand:');

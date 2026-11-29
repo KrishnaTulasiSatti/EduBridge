@@ -26,7 +26,7 @@ const envSchema = z.object({
   ANCHOR_CONTRACT: z.string().trim().regex(/^0x[0-9a-fA-F]{40}$/).or(z.literal('')).default(''),
   EDUVAULT_CHAIN_CHECK: z.enum(['on', 'off']).default('on'),
   /** How long after issue a marksheet may take to appear in an anchor. Must be more than EduVault's anchor interval. */
-  ANCHOR_GRACE_MINUTES: z.coerce.number().min(1).max(10080).default(30),
+  ANCHOR_GRACE_MINUTES: z.coerce.number().min(1).max(10080).default(90),
   /** PAN Registry (simulation) used to verify sponsors' PAN with an OTP. */
   PAN_REGISTRY_URL: z.string().url().default('http://localhost:5200'),
   PAN_REGISTRY_CLIENT_ID: z.string().default('edubridge'),

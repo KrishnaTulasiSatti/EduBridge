@@ -178,6 +178,13 @@ key retirement, issued marksheet and revocation. Entries hold only IDs, public k
   never shrinks, and is consistent with the old one (history not rewritten). It also checks that the college key's certificate
   and the marksheet itself are in the log. A failure raises an alarm on *College keys*; marksheets then go to review until an admin resets the witness.
 - Turn the check off with `EDUVAULT_TRANSPARENCY_LOG=off` (EduBridge), for example to compare models in experiments.
+- **Verified copy of the log.** EduBridge also downloads every new entry, rebuilds the leaves itself and keeps them only if they
+  rebuild the signed root. From this copy it rejects a marksheet whose **revocation** EduVault hides, or whose key the log shows
+  as **retired** before the issue date, whatever the registry or share response says.
+- **College log monitor** (EduVault → *Log monitor*). Runs in the college's browser: checks the signed tree head, rebuilds the
+  root from all entries, reads the newest anchor straight from the chain, and compares every key and marksheet under the
+  college's name with a journal kept in that browser (keys created or opened there, marksheets signed there). Unknown items are
+  shown as alerts. The journal holds no secrets and can be exported and imported between the college's computers.
 
 ### Blockchain anchors (Model C)
 
@@ -188,7 +195,11 @@ comes from the block, not from EduVault. Only the log root is on chain: no perso
 
 EduBridge reads the chain with **its own** `CHAIN_RPC_URL` and `ANCHOR_CONTRACT` and checks, on every import:
 1. EduVault's current log extends the newest anchor (a rewritten history is caught even by a partner that joined late);
-2. **backdating**: a marksheet dated T must be in the first anchor made after T + `ANCHOR_GRACE_MINUTES`. This catches an attacker
+2. **backdating**: a marksheet dated T must be in the first anchor made after T + `ANCHOR_GRACE_MINUTES` (default 90);
+3. **stale anchors**: if the log grew but nothing was anchored for longer than the grace period, the marksheet goes to review,
+   so a compromised EduVault cannot dodge the checks by no longer anchoring. EduVault anchors about a minute after the log
+   changes (at most once per `ANCHOR_INTERVAL_MINUTES`), so on hosting that sleeps the interval should stay below the sleep time (Render: 10).
+   Check 2 catches an attacker
    who controls EduVault and holds a stolen, already retired college key — something the signature and log checks alone cannot.
 
 **Run it locally**

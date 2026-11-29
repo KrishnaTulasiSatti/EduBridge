@@ -95,6 +95,12 @@ async function leaves() {
   return cache;
 }
 
+let appendListener: (() => void) | null = null;
+/** Lets the anchoring job hear about new entries without an import cycle. */
+export const onLogAppend = (fn: () => void) => {
+  appendListener = fn;
+};
+
 /** Appends one entry. Indexes have no gaps: a clash with a parallel append just retries. */
 export async function appendLog(data: LogEntryData) {
   const leafHash = leafHashOf(data, H);
@@ -102,6 +108,7 @@ export async function appendLog(data: LogEntryData) {
     const index = await LogEntry.countDocuments();
     try {
       await LogEntry.create({ index, data, leafHash });
+      appendListener?.();
       return { index, leafHash };
     } catch (err) {
       if ((err as { code?: number }).code !== 11000) throw err;

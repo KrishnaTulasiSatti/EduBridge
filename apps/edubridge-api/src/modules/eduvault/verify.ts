@@ -144,12 +144,14 @@ export const LOG_NOTES: Record<NonNullable<TransparencyCheck['problem']>, string
   SHRUNK: 'EduVault’s public log is smaller than before. Entries were removed.',
   FORKED: 'EduVault’s public log no longer contains the history EduBridge saw before. It was rewritten.',
   NOT_LOGGED: 'The college key or this marksheet is not in EduVault’s public log.',
+  BAD_ENTRIES: 'The entries EduVault serves do not rebuild its own signed log. It may be showing different versions to different parties.',
 };
 
 export const CHAIN_NOTES: Record<NonNullable<ChainCheck['problem']>, string> = {
   CHAIN_MISMATCH: 'EduVault’s log does not match the version anchored on the blockchain. Its history was changed.',
   BEHIND_CHAIN: 'EduVault’s log is smaller than the version anchored on the blockchain. Entries were removed.',
   BACKDATED: 'The marksheet claims an issue date, but it was not in the blockchain anchor made soon after that date. It may have been backdated.',
+  STALE_ANCHOR: 'EduVault’s log has grown, but it has not been anchored on the blockchain for longer than allowed. Entries may be hidden from other parties.',
 };
 
 /* --------------------------------------------------------- Signature */
@@ -242,6 +244,12 @@ export function assessMarksheet(
   } else if (doc.status === 'REVOKED') {
     status = 'REJECTED';
     summary = 'The signature is valid, but the institution has revoked this marksheet.';
+  } else if (trust.transparency?.revokedInLog) {
+    status = 'REJECTED';
+    summary = 'EduVault presented this marksheet as valid, but the public log records that the institution revoked it.';
+  } else if (trust.transparency?.keyRetiredInLog && new Date(p.issuedAt) > new Date(trust.transparency.keyRetiredInLog)) {
+    status = 'REJECTED';
+    summary = 'The public log records that the signing key was retired before this marksheet’s issue date.';
   } else if (certFatal || trust.pin === 'BLOCKED') {
     status = 'REJECTED';
     summary = `The signature matches, but the signing key cannot be trusted. ${keyNote}`;

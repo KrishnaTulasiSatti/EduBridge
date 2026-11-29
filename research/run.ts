@@ -38,6 +38,7 @@ const SHORT: Record<Outcome, string> = {
   'False alarm': '⚠️ Review (false alarm)',
   Blocked: '🛑 Blocked',
   Flagged: '🚩 Flagged for review',
+  'Detected by college monitor': '🔔 Detected by college monitor',
   'Accepted, publicly logged': '📜 Accepted, but publicly logged',
   Undetected: '❌ Undetected',
   Error: 'Error',
@@ -128,16 +129,19 @@ ${md(
   scenarios.map((s) => [s.id, s.title, s.attacker, ...MODELS.map((m) => cellOf(s.id, m))]),
 )}
 
-**Legend.** 🛑 Blocked = rejected automatically. 🚩 Flagged = sent to a human reviewer. 📜 Accepted, but publicly logged =
-not stopped at the time, but the forgery is in the public log, so audits can find it later. ❌ Undetected = accepted with no trace.
+**Legend.** 🛑 Blocked = rejected automatically. 🚩 Flagged = sent to a human reviewer. 🔔 Detected by college monitor = accepted
+at import, but the affected college's log monitor raises an alert (it reads the anchors from the chain, so it cannot be shown a
+different log). 📜 Accepted, but publicly logged = not stopped, but the forgery is in the public log, so audits can find it later.
+❌ Undetected = accepted with no trace.
 
 ### Summary
 
 ${md(
-  ['Design', `Attacks stopped (blocked or flagged) of ${attacks}`, 'Accepted but publicly logged', 'Undetected', 'Honest cases accepted', 'Honest cases sent to review'],
+  ['Design', `Stopped at import (blocked or flagged) of ${attacks}`, 'Detected by college monitor', 'Accepted but publicly logged', 'Undetected', 'Honest cases accepted', 'Honest cases sent to review'],
   MODELS.map((m) => [
     `**${m}**`,
     count(m, ['Blocked', 'Flagged'], 'attack'),
+    count(m, ['Detected by college monitor'], 'attack'),
     count(m, ['Accepted, publicly logged'], 'attack'),
     count(m, ['Undetected'], 'attack'),
     count(m, ['Accepted'], 'honest'),
@@ -148,8 +152,10 @@ ${md(
 Notes:
 - The honest "key rotation" case (H4) is sent to review by A, B and C on purpose: key pinning asks an admin to approve every new
   college key. This is the price of catching T8.
-- T9, T10 and T13 need an attacker who controls EduVault *and* holds a valid college or root key. No design rejects them at once;
-  B and C leave public evidence.
+- T9 and T10 need an attacker who controls EduVault *and* holds a valid college or root key. No design rejects them at import.
+  B leaves public evidence; with C the college's monitor is alerted, because the log it is shown must contain the anchored history.
+- T13 (a revoked marksheet served as valid) is rejected by B and C: EduBridge keeps its own verified copy of the log and finds the revocation.
+- The college monitor raised no alerts in any honest case.
 
 ## 2. Verification time and network requests
 

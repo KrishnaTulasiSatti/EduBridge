@@ -13,6 +13,7 @@ import { Checkbox, Field, Input, Textarea } from '@/components/ui/input';
 import { useAuth } from '@/context/AuthContext';
 import { getErrorMessage } from '@/lib/api';
 import { formatDate } from '@/lib/format';
+import { journalKey } from '@/lib/journal';
 import { createKeyFile, downloadKeyFile, fingerprintOf, generateKeyPair, rememberKey, signText, useOpenedKey } from '@/lib/keyfile';
 import { useLoad, vaultApi } from '@/lib/vault';
 
@@ -60,6 +61,7 @@ function CreateKey({ replacing, onCreated }: { replacing?: InstitutionKeyDTO; on
       const label = `${user!.institution!.name} signing key`;
       const file = await createKeyFile(secretKey, { purpose: 'INSTITUTION', keyId: key.keyId, label, publicKey }, password);
       downloadKeyFile(file);
+      journalKey(user!.institution!.id, key.keyId, publicKey);
       rememberKey('INSTITUTION', { keyId: key.keyId, label, publicKey, secretKey });
       setCreated({ file, fingerprint: await fingerprintOf(publicKey) });
       setPassword('');

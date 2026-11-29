@@ -172,7 +172,7 @@ export const SCENARIOS: Scenario[] = [
       w.anchor(2 * DAY);
       const attacker = newKey();
       c.keys[0].registryShows = attacker;
-      const shared = w.issue(c, c.keys[0], { signer: attacker });
+      const shared = w.issue(c, c.keys[0], { signer: attacker, forged: true });
       return { world: w, prior, shared, issuer: reg(c), evidence: 'document' };
     },
   },
@@ -186,8 +186,8 @@ export const SCENARIOS: Scenario[] = [
       const c = college(w);
       const prior = w.issue(c, c.keys[0], { issuedAt: Date.now() - 3 * DAY });
       w.anchor(2 * DAY);
-      const k = w.addKey(c, { certifiedBy: newKey(), at: Date.now() - DAY });
-      const shared = w.issue(c, k);
+      const k = w.addKey(c, { certifiedBy: newKey(), at: Date.now() - DAY, forged: true });
+      const shared = w.issue(c, k, { forged: true });
       return { world: w, prior, shared, issuer: reg(c), evidence: 'document' };
     },
   },
@@ -216,8 +216,8 @@ export const SCENARIOS: Scenario[] = [
       const c = college(w);
       const prior = w.issue(c, c.keys[0], { issuedAt: Date.now() - 3 * DAY });
       w.anchor(2 * DAY);
-      const k = w.addKey(c, { at: Date.now() - DAY });
-      const shared = w.issue(c, k);
+      const k = w.addKey(c, { at: Date.now() - DAY, forged: true });
+      const shared = w.issue(c, k, { forged: true });
       return { world: w, prior, shared, issuer: reg(c), evidence: 'document' };
     },
   },
@@ -231,9 +231,10 @@ export const SCENARIOS: Scenario[] = [
       const c = college(w);
       // The real key is replaced by the attacker's, properly certified with the stolen root.
       c.keys = [];
-      const k = w.addKey(c, { at: Date.now() - DAY });
-      const shared = w.issue(c, k);
-      w.anchor(HOUR);
+      const k = w.addKey(c, { at: Date.now() - DAY, forged: true });
+      const shared = w.issue(c, k, { forged: true });
+      // The attacker keeps anchoring, so nothing looks stale.
+      w.anchor(0);
       return { world: w, shared, issuer: reg(c), evidence: 'document' };
     },
   },
@@ -247,7 +248,9 @@ export const SCENARIOS: Scenario[] = [
       const c = college(w);
       const prior = w.issue(c, c.keys[0], { issuedAt: Date.now() - 3 * DAY });
       w.anchor(2 * DAY);
-      const shared = w.issue(c, c.keys[0]);
+      const shared = w.issue(c, c.keys[0], { forged: true });
+      // The attacker keeps anchoring, so nothing looks stale.
+      w.anchor(0);
       return { world: w, prior, shared, issuer: reg(c), evidence: 'document' };
     },
   },
@@ -290,7 +293,7 @@ export const SCENARIOS: Scenario[] = [
       const prior = w.issue(c, c.keys[0], { issuedAt: Date.now() - 3 * DAY });
       w.anchor(2 * DAY);
       const shared = w.issue(c, c.keys[0]);
-      return { world: w, prior, shared, issuer: reg(c), after: (w) => void (w.leaves[0] = 'f'.repeat(64)) };
+      return { world: w, prior, shared, issuer: reg(c), after: (w) => void (w.entries[0] = { type: 'KEY_RETIRED', institutionId: c.id, keyId: 'rewritten', retiredAt: new Date(0).toISOString() }) };
     },
   },
   {
@@ -305,7 +308,7 @@ export const SCENARIOS: Scenario[] = [
       w.anchor(2 * DAY);
       const shared = w.issue(c, c.keys[0]);
       // A revocation is silently replaced in the history before the new partner first looks.
-      w.leaves[1] = 'e'.repeat(64);
+      w.entries[1] = { type: 'KEY_RETIRED', institutionId: c.id, keyId: 'rewritten', retiredAt: new Date(0).toISOString() };
       return { world: w, shared, issuer: reg(c) };
     },
   },
@@ -322,7 +325,7 @@ export const SCENARIOS: Scenario[] = [
       const prior = w.issue(c, c.keys[0]);
       w.log({ type: 'MARKSHEET_REVOKED', institutionId: c.id, documentId: shared.document.payload.documentId, documentHash: shared.document.signature.documentHash });
       w.anchor(HOUR);
-      return { world: w, prior, shared, issuer: reg(c), after: (w) => void w.leaves.pop() };
+      return { world: w, prior, shared, issuer: reg(c), after: (w) => void w.entries.pop() };
     },
   },
 ];
@@ -345,6 +348,10 @@ function backdated(logIt: boolean): Prepared {
       w.addKey(c, { at: Date.now() - 10 * DAY });
       w.anchor(9 * DAY);
     },
-    makeShared: (w) => w.issue(c, k1, { issuedAt: Date.now() - 12 * DAY, log: logIt }),
+    makeShared: (w) => {
+      const forgedDoc = w.issue(c, k1, { issuedAt: Date.now() - 12 * DAY, log: logIt, forged: true });
+      if (logIt) w.anchor(0); // the attacker keeps anchoring, so nothing looks stale
+      return forgedDoc;
+    },
   };
 }
