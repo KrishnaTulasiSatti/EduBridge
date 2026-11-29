@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ActivationCodeResult,
@@ -75,6 +76,12 @@ const qs = (params: Record<string, string | number | undefined>) => {
   return s ? `?${s}` : '';
 };
 
+/**
+ * Plain client for public endpoints: no cookies and no sign-in token. The API lets any website read
+ * them ("*"), and browsers refuse such answers when the request carries credentials.
+ */
+const publicApi = axios.create({ baseURL: api.defaults.baseURL, withCredentials: false });
+
 export const vaultApi = {
   /* Student */
   myMarksheets: async () => (await api.get<{ items: MarksheetDTO[] }>('/me/marksheets')).data.items,
@@ -122,9 +129,11 @@ export const vaultApi = {
   setInstitutionStatus: async (id: string, status: Exclude<InstitutionStatus, 'PENDING'>) =>
     (await api.patch<{ institution: InstitutionDTO }>(`/admin/institutions/${id}/status`, { status })).data.institution,
   /* Public transparency log */
-  logHead: async () => (await api.get<SignedTreeHead>('/log/sth')).data,
-  logAnchors: async () => (await api.get<AnchorsResponse>('/log/anchors')).data,
-  logEntries: async (start: number, limit = 50) => (await api.get<{ items: LogEntryDTO[]; total: number }>(`/log/entries?start=${start}&limit=${limit}`)).data,
+  /* Public transparency log (no sign-in needed) */
+  logHead: async () => (await publicApi.get<SignedTreeHead>('/log/sth')).data,
+  logAnchors: async () => (await publicApi.get<AnchorsResponse>('/log/anchors')).data,
+  logEntries: async (start: number, limit = 50) =>
+    (await publicApi.get<{ items: LogEntryDTO[]; total: number }>(`/log/entries?start=${start}&limit=${limit}`)).data,
 
   adminKeys: async () => (await api.get<{ root: RootKeyInfo; items: AdminKeyDTO[] }>('/admin/keys')).data,
   certifyKey: async (institutionId: string, keyId: string, cert: KeyCertificate) =>
