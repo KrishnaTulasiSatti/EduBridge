@@ -1,8 +1,70 @@
+import crypto from 'node:crypto';
+import { canonicalJson, KEY_VALIDITY_YEARS, type KeyCertificate, type KeyCertificatePayload } from '@eduvault/shared';
+import { env } from '../src/config/env';
 import { hashPassword } from '../src/modules/auth/auth.service';
 import { User } from '../src/modules/auth/user.model';
-import { Institution, activeKey } from '../src/modules/institutions/institution.model';
-import { generateSigningKey } from '../src/modules/institutions/keys';
+import { Institution, activeKey, type InstitutionDoc } from '../src/modules/institutions/institution.model';
+import { fingerprintOf, rootKeyInfo } from '../src/modules/institutions/keys';
 import { StudentRecord } from '../src/modules/records/models';
+
+/* ------------------------------------------------------------ Keys */
+
+/** Raw 32-byte public key (base64url), the format EduVault stores. */
+export const rawPublicKey = (k: crypto.KeyObject) => crypto.createPublicKey(k).export({ format: 'jwk' }).x!;
+/** Signs a hex hash the way the browser does: Ed25519 over the 32 hash bytes. */
+export const signHex = (hex: string, key: crypto.KeyObject) => crypto.sign(null, Buffer.from(hex, 'hex'), key).toString('base64');
+export const signText = (text: string, key: crypto.KeyObject) => crypto.sign(null, Buffer.from(text), key).toString('base64');
+
+/** The test root key. In real use the private half stays in an offline file; here it stays in the test. */
+export const TEST_ROOT = crypto.generateKeyPairSync('ed25519').privateKey;
+env.ROOT_PUBLIC_KEY = rawPublicKey(TEST_ROOT);
+
+/** College private keys created by the tests, by institution code. Never given to the server. */
+export const collegeKeys = new Map<string, crypto.KeyObject>();
+
+export function makeCertificate(
+  inst: InstitutionDoc,
+  key: { keyId: string; publicKey: string; custody: 'INSTITUTION' | 'EDUVAULT' },
+  opts: { root?: crypto.KeyObject; validFrom?: Date; validTo?: Date; override?: Partial<KeyCertificatePayload> } = {},
+): KeyCertificate {
+  const from = opts.validFrom ?? new Date(Date.now() - 60_000);
+  const to = opts.validTo ?? new Date(from.getTime() + KEY_VALIDITY_YEARS * 365 * 24 * 3600 * 1000);
+  const payload: KeyCertificatePayload = {
+    schema: 'eduvault.key-certificate/v1',
+    rootKeyId: rootKeyInfo().rootKeyId!,
+    institution: { institutionId: inst.id, code: inst.code, name: inst.name, university: inst.university },
+    keyId: key.keyId,
+    algorithm: 'Ed25519',
+    publicKey: key.publicKey,
+    custody: key.custody,
+    validFrom: from.toISOString(),
+    validTo: to.toISOString(),
+    certifiedAt: new Date().toISOString(),
+    ...opts.override,
+  };
+  const hash = crypto.createHash('sha256').update(canonicalJson(payload)).digest('hex');
+  return { payload, signature: signHex(hash, opts.root ?? TEST_ROOT) };
+}
+
+/** Gives an approved test institution a college-held key that the test root has certified. */
+function addCertifiedKey(inst: InstitutionDoc) {
+  const priv = crypto.generateKeyPairSync('ed25519').privateKey;
+  const publicKey = rawPublicKey(priv);
+  const pem = crypto.createPublicKey(priv).export({ type: 'spki', format: 'pem' }).toString();
+  const keyId = `${inst.code}-TEST-1`;
+  inst.signingKeys.push({
+    keyId,
+    algorithm: 'Ed25519',
+    publicKeyPem: pem,
+    publicKey,
+    fingerprint: fingerprintOf(pem),
+    status: 'ACTIVE',
+    custody: 'INSTITUTION',
+    certificate: makeCertificate(inst, { keyId, publicKey, custody: 'INSTITUTION' }),
+    createdAt: new Date(),
+  });
+  collegeKeys.set(inst.code, priv);
+}
 
 /** Test-only records for the automated tests (fictional). The app itself only creates the administrator: see src/scripts/seedData.ts. */
 export const DEMO_PASSWORD = 'Demo@1234';
@@ -52,9 +114,7 @@ export async function seedDemoData() {
       inst = await Institution.create({ ...fields, approvedAt: def.status === 'ACTIVE' ? now : undefined });
       created++;
     }
-    if (inst.status === 'ACTIVE' && !activeKey(inst)) {
-      inst.signingKeys.push(generateSigningKey(inst.code));
-    }
+    if (inst.status === 'ACTIVE' && !activeKey(inst)) addCertifiedKey(inst);
     const contact = await upsertUser({
       ...def.contact,
       role: 'ISSUER',

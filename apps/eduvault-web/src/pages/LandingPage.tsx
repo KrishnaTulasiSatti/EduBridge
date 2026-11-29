@@ -10,7 +10,7 @@ const steps = [
   {
     icon: Building2,
     title: 'Institutions issue',
-    text: 'A registered college enters a student’s marks and issues the marksheet. EduVault signs it with the college’s private key.',
+    text: 'A registered college enters a student’s marks and issues the marksheet. The college signs it with its own private key, which EduVault never sees.',
   },
   {
     icon: UserRound,
@@ -105,8 +105,8 @@ export default function LandingPage() {
           <div>
             <h2 className="font-display text-[24px] font-medium">Who can issue</h2>
             <p className="mt-3 leading-relaxed text-muted-foreground">
-              Only institutions approved by an EduVault administrator receive a signing key. Their public keys are listed in an open
-              registry so that any service can check a signature.
+              Each approved institution makes its own signing key. The EduVault administrator certifies it with an offline root key, and
+              the public keys are listed in an open registry so that any service can check a signature.
             </p>
           </div>
         </section>

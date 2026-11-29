@@ -9,6 +9,7 @@ import {
   type MarksheetPayload,
   type MarksheetResult,
   type MarksheetStatus,
+  type PreparedIssue,
   type StudentRecordDTO,
   type StudentRecordInput,
 } from '@eduvault/shared';
@@ -17,8 +18,9 @@ import { hashToken, humanCode } from '../../utils/tokens';
 import { AUDIT_ACTIONS, audit } from '../audit/audit.service';
 import { activationCodeMail, sendMail } from '../mail/mailer';
 import { User } from '../auth/user.model';
-import { Institution, activeKey, type InstitutionDoc } from '../institutions/institution.model';
-import { sha256Hex, signDigest } from '../institutions/keys';
+import { Institution, currentKey, type InstitutionDoc } from '../institutions/institution.model';
+import { sha256Hex, verifyDocumentSignature } from '../institutions/keys';
+import { signingKeyFor } from '../institutions/signingKeys.service';
 import { sha256, sniffMimeType, storage } from '../storage/storage';
 import { Marksheet, StudentRecord, nextDocumentId, type MarksheetDoc, type StudentRecordDoc } from './models';
 
@@ -267,6 +269,7 @@ export async function updateMarksheet(userId: string, id: string, input: Markshe
   if (String(m.studentRecord) !== input.studentRecordId) throw AppError.badRequest('The student of a marksheet cannot be changed');
   const oldKey = m.file?.storageKey;
   m.set(marksheetFields(input));
+  m.set('pendingIssue', undefined);
   if (file) m.set('file', await storePdf(file));
   try {
     await m.save();
@@ -286,27 +289,37 @@ export async function deleteDraft(userId: string, id: string) {
   if (withKey?.file?.storageKey) await storage.remove(withKey.file.storageKey).catch(() => undefined);
 }
 
-/**
- * Issues a marksheet: freezes its content into a canonical payload, hashes it with SHA-256 and signs
- * the hash with the institution's Ed25519 private key.
- */
-export async function issueMarksheet(userId: string, id: string, req: Request) {
-  const inst = await Institution.findById((await issuerInstitution(userId, { write: true }))._id).select('+signingKeys.encryptedPrivateKey');
-  if (!inst) throw AppError.notFound();
-  const key = activeKey(inst);
-  if (!key) throw AppError.conflict('Your institution has no signing key. Contact the EduVault administrator.');
+/** How long the college has to sign a prepared record. */
+export const PREPARED_ISSUE_MINUTES = 10;
 
+async function issuableDraft(inst: InstitutionDoc, id: string) {
   const m = await findOwnMarksheet(inst, id);
   if (m.status !== 'DRAFT') throw AppError.conflict('This marksheet has already been issued');
   const record = await StudentRecord.findById(m.studentRecord);
   if (!record) throw AppError.notFound('Student not found');
   if (!m.file?.sha256) throw AppError.badRequest('Upload the marksheet PDF before issuing');
+  return { m, record };
+}
+
+/**
+ * Step 1 of issuing: freezes the draft into the canonical payload and returns its SHA-256.
+ * The college's browser signs that hash with the college's own private key (step 2).
+ * Asking again within a few minutes returns the same record, so no document numbers are wasted.
+ */
+export async function prepareIssue(userId: string, id: string): Promise<PreparedIssue> {
+  const inst = await issuerInstitution(userId, { write: true });
+  const key = signingKeyFor(inst);
+  const { m, record } = await issuableDraft(inst, id);
+
+  const pending = m.pendingIssue;
+  if (pending?.expiresAt && pending.expiresAt > new Date() && pending.keyId === key.keyId) {
+    return { documentHash: pending.documentHash!, keyId: key.keyId, keyFingerprint: key.fingerprint, expiresAt: pending.expiresAt.toISOString() };
+  }
 
   const issuedAt = new Date();
-  const documentId = await nextDocumentId(issuedAt.getFullYear());
   const payload: MarksheetPayload = {
     schema: 'eduvault.marksheet/v2',
-    documentId,
+    documentId: (pending?.payload as MarksheetPayload | undefined)?.documentId ?? (await nextDocumentId(issuedAt.getFullYear())),
     issuer: { institutionId: inst.id, name: inst.name, university: inst.university, code: inst.code },
     student: { name: record.fullName, rollNumber: record.rollNumber },
     programme: record.programme,
@@ -315,33 +328,56 @@ export async function issueMarksheet(userId: string, id: string, req: Request) {
     examSession: m.examSession,
     result: m.result as MarksheetResult,
     percentage: m.percentage ?? undefined,
-    file: { sha256: m.file.sha256, size: m.file.size, mimeType: 'application/pdf' },
+    file: { sha256: m.file!.sha256, size: m.file!.size, mimeType: 'application/pdf' },
     issuedAt: issuedAt.toISOString(),
     testData: true,
   };
   const documentHash = sha256Hex(canonicalJson(payload));
+  const expiresAt = new Date(issuedAt.getTime() + PREPARED_ISSUE_MINUTES * 60 * 1000);
+  m.set('pendingIssue', { payload, documentHash, keyId: key.keyId, expiresAt });
+  await m.save();
+  return { documentHash, keyId: key.keyId, keyFingerprint: key.fingerprint, expiresAt: expiresAt.toISOString() };
+}
+
+/**
+ * Step 2 of issuing: stores the signature made in the college's browser, after checking it against
+ * the college's certified public key. EduVault itself cannot sign, because it has no private key.
+ */
+export async function issueMarksheet(userId: string, id: string, signature: string, req: Request) {
+  const inst = await issuerInstitution(userId, { write: true });
+  const key = signingKeyFor(inst);
+  const { m, record } = await issuableDraft(inst, id);
+  const pending = m.pendingIssue;
+  if (!pending?.documentHash || !pending.expiresAt || pending.expiresAt < new Date() || pending.keyId !== key.keyId) {
+    throw AppError.conflict('The prepared record has expired. Please try issuing again.');
+  }
+  if (!verifyDocumentSignature(key.publicKey, pending.documentHash, signature)) {
+    throw AppError.badRequest('The signature does not match your institution’s active key. Check you opened the right key file.');
+  }
+  const payload = pending.payload as MarksheetPayload;
 
   // Claim the draft atomically so a double click cannot issue it twice.
   const issued = await Marksheet.findOneAndUpdate(
-    { _id: m._id, status: 'DRAFT' },
+    { _id: m._id, status: 'DRAFT', 'pendingIssue.documentHash': pending.documentHash },
     {
       $set: {
         status: 'ISSUED',
-        documentId,
+        documentId: payload.documentId,
         payload,
-        documentHash,
-        signature: signDigest(documentHash, key.encryptedPrivateKey),
+        documentHash: pending.documentHash,
+        signature,
         keyId: key.keyId,
         keyFingerprint: key.fingerprint,
-        issuedAt,
+        issuedAt: new Date(payload.issuedAt),
         issuedBy: userId,
       },
+      $unset: { pendingIssue: 1 },
     },
     { new: true },
   );
   if (!issued) throw AppError.conflict('This marksheet has already been issued');
 
-  await audit({ actorId: userId, actorRole: 'ISSUER', action: AUDIT_ACTIONS.MARKSHEET_ISSUED, resourceType: 'Marksheet', resourceId: issued.id, metadata: { documentId, documentHash, keyId: key.keyId }, req });
+  await audit({ actorId: userId, actorRole: 'ISSUER', action: AUDIT_ACTIONS.MARKSHEET_ISSUED, resourceType: 'Marksheet', resourceId: issued.id, metadata: { documentId: payload.documentId, documentHash: pending.documentHash, keyId: key.keyId }, req });
   return toMarksheetDTO(issued, record, inst);
 }
 
@@ -367,7 +403,7 @@ export async function issuerOverview(userId: string) {
     Marksheet.find({ institution: inst._id }).sort({ updatedAt: -1 }).limit(5),
   ]);
   const counts = Object.fromEntries(byStatus.map((r) => [r._id, r.n])) as Partial<Record<MarksheetStatus, number>>;
-  const key = activeKey(inst);
+  const key = currentKey(inst);
   return {
     institution: {
       id: inst.id,
@@ -378,7 +414,7 @@ export async function issuerOverview(userId: string) {
       state: inst.state,
       status: inst.status,
       approvedAt: inst.approvedAt?.toISOString(),
-      signingKey: key ? { keyId: key.keyId, fingerprint: key.fingerprint, createdAt: key.createdAt.toISOString() } : undefined,
+      signingKey: key ? { keyId: key.keyId, fingerprint: key.fingerprint, createdAt: key.createdAt.toISOString(), status: key.status } : undefined,
     },
     students,
     linked,

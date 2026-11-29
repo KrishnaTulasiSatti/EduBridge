@@ -55,6 +55,17 @@ const marksheetSchema = new Schema(
     result: { type: String, enum: MARKSHEET_RESULTS, required: true },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
 
+    /**
+     * The exact record waiting for the college's signature. The college's browser signs `documentHash`
+     * with its own key; the server only checks the signature. Cleared when the draft changes.
+     */
+    pendingIssue: {
+      type: new Schema(
+        { payload: { type: Schema.Types.Mixed, required: true }, documentHash: String, keyId: String, expiresAt: Date },
+        { _id: false },
+      ),
+    },
+
     // Set when issued. After issuing, the signed payload is the source of truth and nothing above may change.
     documentId: { type: String, unique: true, sparse: true },
     payload: { type: Schema.Types.Mixed },

@@ -26,7 +26,7 @@ export default function AdminHome() {
     setBusy(id + status);
     try {
       await vaultApi.setInstitutionStatus(id, status);
-      toast.success(status === 'ACTIVE' ? `${name} approved and a signing key created` : `${name} was not approved`);
+      toast.success(status === 'ACTIVE' ? `${name} approved. It can now create its signing key.` : `${name} was not approved`);
       void pending.reload();
       void overview.reload();
     } catch (e) {
@@ -56,7 +56,7 @@ export default function AdminHome() {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Institutions awaiting approval" description="Approving an institution creates its Ed25519 signing key." />
+          <CardHeader title="Institutions awaiting approval" description="After approval, the institution creates its own signing key and you certify it." />
           <CardBody className="py-2">
             {!pending.data ? (
               <Skeleton className="my-3 h-16" />

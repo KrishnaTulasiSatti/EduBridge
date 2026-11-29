@@ -1,4 +1,4 @@
-import { Building2, FileCheck2, FileText, History, Home, Share2, Users, type LucideIcon } from 'lucide-react';
+import { BadgeCheck, Building2, FileCheck2, FileText, History, Home, KeyRound, Share2, Users, type LucideIcon } from 'lucide-react';
 import type { VaultRole } from '@eduvault/shared';
 
 export interface NavItem {
@@ -16,10 +16,12 @@ export const NAVIGATION: Record<VaultRole, NavItem[]> = {
     { to: '/dashboard', label: 'Overview', icon: Home },
     { to: '/dashboard/students', label: 'Students', icon: Users },
     { to: '/dashboard/marksheets', label: 'Marksheets', icon: FileCheck2 },
+    { to: '/dashboard/signing-key', label: 'Signing key', icon: KeyRound },
   ],
   ADMIN: [
     { to: '/dashboard', label: 'Overview', icon: Home },
     { to: '/dashboard/institutions', label: 'Institutions', icon: Building2 },
+    { to: '/dashboard/key-certificates', label: 'Key certificates', icon: BadgeCheck },
     { to: '/dashboard/accounts', label: 'Accounts', icon: Users },
     { to: '/dashboard/activity', label: 'Activity', icon: History },
   ],

@@ -11,6 +11,7 @@ import { auditRouter } from './modules/audit/audit.routes';
 import { applicationsRouter, documentsRouter, profileRouter } from './modules/applications/applications.routes';
 import { authRouter } from './modules/auth/auth.routes';
 import { eduvaultRouter } from './modules/eduvault/eduvault.routes';
+import { trustedKeysRouter } from './modules/eduvault/trustedKeys';
 import { usersRouter } from './modules/users/users.routes';
 import { verificationRouter } from './modules/verification/verification.routes';
 import { reviewRouter } from './modules/assessment/review.routes';
@@ -44,6 +45,7 @@ export function createApp() {
   app.use('/api/applications', applicationsRouter);
   app.use('/api/documents', documentsRouter);
   app.use('/api/eduvault', eduvaultRouter);
+  app.use('/api/trusted-keys', trustedKeysRouter);
   app.use('/api/verification', verificationRouter);
   app.use('/api/review', reviewRouter);
   app.use('/api/sponsor', sponsorRouter);

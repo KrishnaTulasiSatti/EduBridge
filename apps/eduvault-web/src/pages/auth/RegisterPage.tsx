@@ -185,11 +185,11 @@ export default function RegisterPage() {
 
   if (pending) {
     return (
-      <AuthLayout aside={{ title: 'Only trusted institutions can issue.', text: 'An EduVault administrator checks every institution before it receives a signing key.' }}>
+      <AuthLayout aside={{ title: 'Only trusted institutions can issue.', text: 'An EduVault administrator checks every institution before its signing key is certified.' }}>
         <h1 className="font-display text-[32px] font-medium">Registration received</h1>
         <p className="mt-4 leading-relaxed text-muted-foreground">
-          Your institution is awaiting approval by an EduVault administrator. Once approved, a digital signing key is created for your
-          institution and you can sign in to enrol students and issue marksheets.
+          Your institution is awaiting approval by an EduVault administrator. Once approved, you can sign in, create
+          your institution’s signing key and enrol students. You can issue marksheets after the key is certified.
         </p>
         <Link to="/" className={cn(buttonVariants({ variant: 'secondary' }), 'mt-8')}>
           Return to the home page

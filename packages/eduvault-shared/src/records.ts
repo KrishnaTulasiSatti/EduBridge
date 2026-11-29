@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { InstitutionStatus } from './roles';
+import type { RegistryKey, SigningKeyStatus } from './trust';
 
 /* ------------------------------------------------------- Student records */
 
@@ -153,7 +154,7 @@ export interface InstitutionDTO {
   website?: string;
   status: InstitutionStatus;
   contact?: { name: string; designation?: string; email: string };
-  signingKey?: { keyId: string; fingerprint: string; createdAt: string };
+  signingKey?: { keyId: string; fingerprint: string; createdAt: string; status: SigningKeyStatus };
   approvedAt?: string;
   createdAt: string;
   counts?: { students: number; issued: number };
@@ -250,7 +251,8 @@ export interface IssuerRegistryEntry {
   university: string;
   code: string;
   status: InstitutionStatus;
-  keys: { keyId: string; algorithm: 'Ed25519'; publicKeyPem: string; fingerprint: string; createdAt: string }[];
+  /** Certified and retired keys. Keys still waiting for a certificate are not listed. */
+  keys: RegistryKey[];
 }
 
 /* -------------------------------------------------------------- Helpers */

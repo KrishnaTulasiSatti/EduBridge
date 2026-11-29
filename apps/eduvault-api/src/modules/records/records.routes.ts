@@ -6,6 +6,7 @@ import { authenticate, requireRole } from '../../middleware/auth';
 import { validateBody } from '../../middleware/validate';
 import { AppError } from '../../utils/AppError';
 import * as consent from '../consent/consent.service';
+import * as keys from '../institutions/signingKeys.service';
 import * as svc from './records.service';
 
 /* ------------------------------------------------------------ Upload */
@@ -78,9 +79,35 @@ issuerRouter.delete('/marksheets/:id', async (req, res) => {
   res.status(204).end();
 });
 
-issuerRouter.post('/marksheets/:id/issue', async (req, res) => {
-  res.json({ marksheet: await svc.issueMarksheet(req.user!.id, String(req.params.id), req) });
+const base64 = (max: number) => z.string().trim().max(max).regex(/^[A-Za-z0-9+/_-]+={0,2}$/, 'Invalid encoding');
+
+/** Step 1: the server freezes the record and returns the hash the college signs. */
+issuerRouter.post('/marksheets/:id/prepare', async (req, res) => {
+  res.json(await svc.prepareIssue(req.user!.id, String(req.params.id)));
 });
+
+/** Step 2: the signature made in the college's browser with its own private key. */
+issuerRouter.post('/marksheets/:id/issue', validateBody(z.object({ signature: base64(100) })), async (req, res) => {
+  res.json({ marksheet: await svc.issueMarksheet(req.user!.id, String(req.params.id), req.body.signature, req) });
+});
+
+/* ------------------------------------------------------- Signing key */
+
+issuerRouter.get('/signing-keys', async (req, res) => {
+  res.json({ items: await keys.myKeys(req.user!.id) });
+});
+
+issuerRouter.post('/signing-keys', validateBody(z.object({ publicKey: base64(60), proof: base64(100) })), async (req, res) => {
+  res.status(201).json({ key: await keys.registerKey(req.user!.id, req.body, req) });
+});
+
+issuerRouter.post(
+  '/signing-keys/:keyId/retire',
+  validateBody(z.object({ reason: z.string().trim().min(5, 'Give a short reason').max(300) })),
+  async (req, res) => {
+    res.json({ items: await keys.retireKey(req.user!.id, String(req.params.keyId), req.body.reason, req) });
+  },
+);
 
 const revokeSchema = z.object({ reason: z.string().trim().min(5, 'Give a short reason').max(300) });
 issuerRouter.post('/marksheets/:id/revoke', validateBody(revokeSchema), async (req, res) => {

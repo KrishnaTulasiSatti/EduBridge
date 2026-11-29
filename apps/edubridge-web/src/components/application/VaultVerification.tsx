@@ -1,7 +1,7 @@
 import { Check, ChevronDown, FileText, Minus, ShieldAlert, ShieldCheck, ShieldX, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useState, type ReactNode } from 'react';
-import type { DocumentStatus, DocumentVerificationDTO } from '@edubridge/shared';
+import { KEY_PIN_LABELS, type DocumentStatus, type DocumentVerificationDTO } from '@edubridge/shared';
 import { Button } from '@/components/ui/button';
 import { formatBytes, formatDate, openDocument } from '@/lib/student';
 import { cn } from '@/lib/utils';
@@ -121,6 +121,33 @@ export function VaultVerificationDetails({ verification: v, documentId }: { veri
               </span>
             }
           />
+          {v.keyCertified !== undefined && (
+            <Row
+              label="Key certificate"
+              value={
+                <span className="inline-flex items-start gap-1.5">
+                  <CheckMark ok={v.keyCertified} />
+                  <span>
+                    {v.keyCertified
+                      ? `Certified by EduVault’s root key${v.keyCustody === 'EDUVAULT' ? ' (older key held by EduVault)' : ', held by the college'}`
+                      : 'Not certified'}
+                  </span>
+                </span>
+              }
+            />
+          )}
+          {v.keyPin && (
+            <Row
+              label="Known to EduBridge"
+              value={
+                <span className="inline-flex items-center gap-1.5">
+                  <CheckMark ok={v.keyPin === 'TRUSTED'} />
+                  {KEY_PIN_LABELS[v.keyPin]}
+                </span>
+              }
+            />
+          )}
+          {v.keyNote && <Row label="Key check" value={<span className="text-warning">{v.keyNote}</span>} />}
           <Row label="Document ID" value={v.documentId} mono />
           <Row label="Signing key" value={`${v.keyId}${v.keyFingerprint ? ` · ${v.keyFingerprint}` : ''}`} mono />
           <Row label="SHA-256 of signed record" value={v.documentHash} mono />

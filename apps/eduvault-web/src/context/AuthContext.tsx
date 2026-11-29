@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { IssuerRegisterInput, LoginInput, StudentRegisterInput, VaultAuthResponse, VaultUser } from '@eduvault/shared';
 import { api, refreshSession, setAccessToken, setSessionExpiredHandler } from '@/lib/api';
+import { forgetKey } from '@/lib/keyfile';
 
 interface AuthContextValue {
   user: VaultUser | null;
@@ -41,6 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setSessionExpiredHandler(() => {
       hint.set(false);
+      forgetKey();
       setUser(null);
     });
     if (!hint.get()) {
@@ -86,6 +88,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       setAccessToken(null);
       hint.set(false);
+      // An opened signing key must not outlive the session.
+      forgetKey();
       setUser(null);
     }
   }, []);

@@ -265,6 +265,48 @@ export interface StudentProfileDTO {
 export type DocumentSource = 'UPLOAD' | 'EDUVAULT';
 
 /** A comparison between what the student entered and what the verified document says. */
+/**
+ * EduBridge remembers each college's signing keys ("pinning").
+ * TRUSTED: first key seen for the college, or approved by an admin.
+ * NEW_KEY: the college started using another key; an admin must approve it.
+ * CHANGED: a different public key appeared under a key ID EduBridge already knows. A warning sign.
+ * BLOCKED: an admin refused this key.
+ */
+export const KEY_PIN_STATES = ['TRUSTED', 'NEW_KEY', 'CHANGED', 'BLOCKED'] as const;
+export type KeyPinState = (typeof KEY_PIN_STATES)[number];
+export const KEY_PIN_LABELS: Record<KeyPinState, string> = {
+  TRUSTED: 'Trusted',
+  NEW_KEY: 'New key, needs approval',
+  CHANGED: 'Key changed, needs checking',
+  BLOCKED: 'Blocked',
+};
+
+export const TRUSTED_KEY_STATUSES = ['TRUSTED', 'PENDING', 'BLOCKED'] as const;
+export type TrustedKeyStatus = (typeof TRUSTED_KEY_STATUSES)[number];
+
+export interface TrustedKeyDTO {
+  id: string;
+  institutionId: string;
+  institutionName: string;
+  institutionCode: string;
+  keyId: string;
+  fingerprint: string;
+  publicKey: string;
+  custody: 'INSTITUTION' | 'EDUVAULT';
+  status: TrustedKeyStatus;
+  /** Why it was saved: the first key for the college, a new key, or a changed key. */
+  reason: 'FIRST_KEY' | 'NEW_KEY' | 'KEY_CHANGED';
+  state: KeyPinState;
+  certificateValidTo?: string;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  decidedAt?: string;
+  decidedBy?: string;
+  note?: string;
+  /** Imported marksheets signed with this key. */
+  documents: number;
+}
+
 export interface VerificationCheck {
   field: string;
   application?: string;
@@ -288,6 +330,18 @@ export interface DocumentVerificationDTO {
   fileHashMatches: boolean;
   signatureValid: boolean;
   issuerTrusted: boolean;
+  /**
+   * The signing key carries a certificate from EduVault's offline root key, checked with EduBridge's own
+   * copy of the root public key, and the marksheet was signed while that certificate was valid.
+   * Missing on marksheets imported before certificates were added.
+   */
+  keyCertified?: boolean;
+  /** Who held the private key: the college itself, or (older keys) EduVault on the college's behalf. */
+  keyCustody?: 'INSTITUTION' | 'EDUVAULT';
+  /** EduBridge's own record of this college key (see TrustedKeyDTO). */
+  keyPin?: KeyPinState;
+  /** Plain explanation when the key check did not pass. */
+  keyNote?: string;
   checks: VerificationCheck[];
   summary: string;
   marksheet: {

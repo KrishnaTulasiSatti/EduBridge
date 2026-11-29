@@ -1,13 +1,15 @@
 import crypto from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { canonicalJson, type IssuerRegistryEntry, type RedeemResponse } from '@eduvault/shared';
+import { canonicalJson, keyRegistrationMessage, type IssuerRegistryEntry, type RedeemResponse } from '@eduvault/shared';
 import { createApp } from '../src/app';
 import { connectDB, disconnectDB } from '../src/config/db';
 import { env } from '../src/config/env';
 import { AuditLog } from '../src/modules/audit/audit.model';
+import { Institution } from '../src/modules/institutions/institution.model';
+import { migrateLegacyKeys } from '../src/modules/institutions/signingKeys.service';
 import { testOutbox } from '../src/modules/mail/mailer';
-import { DEMO_PASSWORD, seedDemoData } from './fixtures';
+import { DEMO_PASSWORD, TEST_ROOT, collegeKeys, makeCertificate, rawPublicKey, seedDemoData, signHex, signText } from './fixtures';
 
 const app = createApp();
 const REDIRECT = 'http://localhost:5173/dashboard/eduvault/callback';
@@ -40,6 +42,19 @@ function sendMarksheet(method: 'post' | 'put', path: string, token: string, fiel
   return r;
 }
 const pdf = (buf = PDF) => ({ buf, name: 'semester-5.pdf', type: 'application/pdf' });
+
+/** Issues a draft the way the website does: prepare on the server, sign in the "browser" with the college key. */
+async function issue(id: string, token: string, key = collegeKeys.get('KVCE-TEST')!) {
+  const prep = await request(app).post(`/api/issuer/marksheets/${id}/prepare`).set('Authorization', token);
+  if (prep.status !== 200) return prep;
+  return request(app).post(`/api/issuer/marksheets/${id}/issue`).set('Authorization', token).send({ signature: signHex(prep.body.documentHash, key) });
+}
+
+/** Checks a key certificate against the root public key, as a partner would. */
+function certificateValid(cert: { payload: object; signature: string }) {
+  const hash = crypto.createHash('sha256').update(canonicalJson(cert.payload)).digest('hex');
+  return crypto.verify(null, Buffer.from(hash, 'hex'), crypto.createPublicKey(TEST_ROOT), Buffer.from(cert.signature, 'base64'));
+}
 
 let admin: string;
 let issuer: string;
@@ -82,7 +97,8 @@ describe('institution onboarding', () => {
 
     const approved = await request(app).patch(`/api/admin/institutions/${hill.id}/status`).set('Authorization', admin).send({ status: 'ACTIVE' });
     expect(approved.status).toBe(200);
-    expect(approved.body.institution.signingKey.fingerprint).toMatch(/^[0-9A-F]{4}( [0-9A-F]{4}){7}$/);
+    // EduVault no longer makes a key for the college: the college creates its own.
+    expect(approved.body.institution.signingKey).toBeUndefined();
 
     await login('registrar@hill.test', 'Strong@123');
   });
@@ -90,6 +106,101 @@ describe('institution onboarding', () => {
   it('only admins can approve institutions', async () => {
     const res = await request(app).get('/api/admin/institutions').set('Authorization', issuer);
     expect(res.status).toBe(403);
+  });
+});
+
+describe('college-held signing keys', () => {
+  const hillKey = crypto.generateKeyPairSync('ed25519').privateKey;
+  let hillToken = '';
+  let hillId = '';
+  let keyId = '';
+
+  const register = (priv: crypto.KeyObject, proofKey = priv) => {
+    const publicKey = rawPublicKey(priv);
+    return request(app)
+      .post('/api/issuer/signing-keys')
+      .set('Authorization', hillToken)
+      .send({ publicKey, proof: signText(keyRegistrationMessage(hillId, publicKey), proofKey) });
+  };
+  const certify = (cert: object, id = keyId) =>
+    request(app).post(`/api/admin/institutions/${hillId}/keys/${id}/certificate`).set('Authorization', admin).send(cert);
+
+  it('registers a key only with proof that the college holds its private key', async () => {
+    hillToken = await login('registrar@hill.test', 'Strong@123');
+    hillId = (await Institution.findOne({ code: 'HILL-TEST' }))!.id;
+
+    const wrongProof = await register(hillKey, crypto.generateKeyPairSync('ed25519').privateKey);
+    expect(wrongProof.status).toBe(400);
+
+    const res = await register(hillKey);
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(res.body.key).toMatchObject({ status: 'AWAITING_CERTIFICATE', custody: 'INSTITUTION', publicKey: rawPublicKey(hillKey) });
+    keyId = res.body.key.keyId;
+
+    // Not published, and cannot sign, until the root certifies it.
+    const reg = await request(app).get(`/api/registry/issuers/${hillId}`);
+    expect(reg.body.keys).toHaveLength(0);
+    expect((await register(hillKey)).status).toBe(409);
+  });
+
+  it('accepts only a certificate signed by the root key that describes the key exactly', async () => {
+    const inst = (await Institution.findOne({ code: 'HILL-TEST' }))!;
+    const key = { keyId, publicKey: rawPublicKey(hillKey), custody: 'INSTITUTION' as const };
+
+    const fakeRoot = await certify(makeCertificate(inst, key, { root: crypto.generateKeyPairSync('ed25519').privateKey }));
+    expect(fakeRoot.status).toBe(400);
+    const otherKey = await certify(makeCertificate(inst, { ...key, publicKey: rawPublicKey(crypto.generateKeyPairSync('ed25519').privateKey) }));
+    expect(otherKey.status).toBe(400);
+    const tooLong = await certify(makeCertificate(inst, key, { validTo: new Date(Date.now() + 5 * 365 * 24 * 3600 * 1000) }));
+    expect(tooLong.status).toBe(400);
+    const notAdmin = await request(app).post(`/api/admin/institutions/${hillId}/keys/${keyId}/certificate`).set('Authorization', hillToken).send(makeCertificate(inst, key));
+    expect(notAdmin.status).toBe(403);
+
+    const ok = await certify(makeCertificate(inst, key));
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect(ok.body.key.status).toBe('ACTIVE');
+
+    const reg = await request(app).get(`/api/registry/issuers/${hillId}`);
+    const published = (reg.body as IssuerRegistryEntry).keys[0];
+    expect(published.publicKey).toBe(rawPublicKey(hillKey));
+    expect(certificateValid(published.certificate!)).toBe(true);
+
+    const root = await request(app).get('/api/registry/root');
+    expect(root.body).toMatchObject({ configured: true, publicKey: rawPublicKey(TEST_ROOT) });
+  });
+
+  it('rotates keys: a newly certified key retires the old one', async () => {
+    const next = crypto.generateKeyPairSync('ed25519').privateKey;
+    const res = await register(next);
+    expect(res.status).toBe(201);
+    const inst = (await Institution.findOne({ code: 'HILL-TEST' }))!;
+    const cert = await certify(makeCertificate(inst, { keyId: res.body.key.keyId, publicKey: rawPublicKey(next), custody: 'INSTITUTION' }), res.body.key.keyId);
+    expect(cert.status).toBe(200);
+
+    const keys = await request(app).get('/api/issuer/signing-keys').set('Authorization', hillToken);
+    const byId = Object.fromEntries(keys.body.items.map((k: { keyId: string; status: string }) => [k.keyId, k.status]));
+    expect(byId[keyId]).toBe('RETIRED');
+    expect(byId[res.body.key.keyId]).toBe('ACTIVE');
+  });
+
+  it('retires old server-held keys and deletes their private keys', async () => {
+    const pem = crypto.createPublicKey(crypto.generateKeyPairSync('ed25519').privateKey).export({ type: 'spki', format: 'pem' }).toString();
+    const { insertedId } = await Institution.collection.insertOne({
+      name: 'Old College (Test)',
+      university: 'Test University',
+      code: 'OLD-TEST',
+      city: 'Guntur',
+      state: 'Andhra Pradesh',
+      status: 'ACTIVE',
+      signingKeys: [{ keyId: 'OLD-1', algorithm: 'Ed25519', publicKeyPem: pem, encryptedPrivateKey: 'v1.secret', fingerprint: 'AAAA', createdAt: new Date() }],
+    });
+    expect(await migrateLegacyKeys()).toBe(1);
+    expect(await migrateLegacyKeys()).toBe(0);
+    const raw = await Institution.collection.findOne({ _id: insertedId });
+    const key = raw!.signingKeys[0];
+    expect(key.encryptedPrivateKey).toBeUndefined();
+    expect(key).toMatchObject({ status: 'RETIRED', custody: 'EDUVAULT' });
+    expect(key.publicKey).toHaveLength(43);
   });
 });
 
@@ -217,15 +328,30 @@ describe('issuing and signatures', () => {
     expect(res.body.items).toHaveLength(0);
   });
 
+  it('refuses a signature that was not made with the college’s active key', async () => {
+    const prep = await request(app).post(`/api/issuer/marksheets/${draftId}/prepare`).set('Authorization', issuer);
+    expect(prep.status, JSON.stringify(prep.body)).toBe(200);
+    expect(prep.body.keyId).toBe('KVCE-TEST-TEST-1');
+    const wrong = crypto.generateKeyPairSync('ed25519').privateKey;
+    const res = await request(app).post(`/api/issuer/marksheets/${draftId}/issue`).set('Authorization', issuer).send({ signature: signHex(prep.body.documentHash, wrong) });
+    expect(res.status).toBe(400);
+
+    // Editing the draft throws away the prepared record, so an old signature no longer fits.
+    const signature = signHex(prep.body.documentHash, collegeKeys.get('KVCE-TEST')!);
+    await sendMarksheet('put', `/api/issuer/marksheets/${draftId}`, issuer, marksheetFields(seededRecordId));
+    const stale = await request(app).post(`/api/issuer/marksheets/${draftId}/issue`).set('Authorization', issuer).send({ signature });
+    expect(stale.status).toBe(409);
+  });
+
   it('issues the marksheet with a signature that verifies against the registry key', async () => {
-    const res = await request(app).post(`/api/issuer/marksheets/${draftId}/issue`).set('Authorization', issuer);
-    expect(res.status).toBe(200);
+    const res = await issue(draftId, issuer);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
     const m = res.body.marksheet;
     expect(m.status).toBe('ISSUED');
     expect(m.documentId).toMatch(/^EVM-\d{4}-\d{6}$/);
     issuedId = m.id;
 
-    const twice = await request(app).post(`/api/issuer/marksheets/${draftId}/issue`).set('Authorization', issuer);
+    const twice = await issue(draftId, issuer);
     expect(twice.status).toBe(409);
     const edit = await sendMarksheet('put', `/api/issuer/marksheets/${draftId}`, issuer, marksheetFields(seededRecordId), pdf());
     expect(edit.status).toBe(409);
@@ -253,6 +379,8 @@ describe('issuing and signatures', () => {
     expect(JSON.stringify(reg.body)).not.toMatch(/PRIVATE|encryptedPrivateKey/);
     const list = await request(app).get('/api/admin/institutions').set('Authorization', admin);
     expect(JSON.stringify(list.body)).not.toMatch(/PRIVATE|encryptedPrivateKey/);
+    const keys = await request(app).get('/api/admin/keys').set('Authorization', admin);
+    expect(JSON.stringify(keys.body)).not.toMatch(/PRIVATE KEY|encryptedPrivateKey|encryptedSecretKey|secretKey/);
   });
 
   describe('consent and one-time sharing', () => {
@@ -315,6 +443,7 @@ describe('issuing and signatures', () => {
 
       const reg = await request(app).get(`/api/registry/issuers/${body.document.payload.issuer.institutionId}`);
       const key = (reg.body as IssuerRegistryEntry).keys.find((k) => k.keyId === body.document.signature.keyId)!;
+      expect(certificateValid(key.certificate!)).toBe(true);
       const hash = crypto.createHash('sha256').update(canonicalJson(body.document.payload)).digest('hex');
       expect(hash).toBe(body.document.signature.documentHash);
       const ok = crypto.verify(null, Buffer.from(hash, 'hex'), crypto.createPublicKey(key.publicKeyPem), Buffer.from(body.document.signature.signature, 'base64'));

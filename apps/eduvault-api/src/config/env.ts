@@ -14,8 +14,16 @@ const envSchema = z.object({
   JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
   ACCESS_TOKEN_TTL: z.string().default('15m'),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(7),
-  /** 32-byte hex key that encrypts institution private signing keys at rest (AES-256-GCM). */
-  KEY_ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i, 'KEY_ENCRYPTION_KEY must be 64 hex characters'),
+  /**
+   * Public half of the offline root key that certifies college signing keys (raw Ed25519, base64url).
+   * Create it with `npm run root-key`. The private half is never given to the server.
+   */
+  ROOT_PUBLIC_KEY: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9_-]{43}$/, 'ROOT_PUBLIC_KEY must be a 32-byte base64url key (run npm run root-key)')
+    .or(z.literal(''))
+    .default(''),
 
   /** The EduBridge platform, registered as a partner that may request documents. */
   EDUBRIDGE_CLIENT_ID: z.string().min(3).default('edubridge'),
@@ -38,7 +46,6 @@ const envSchema = z.object({
 const testDefaults = isTest
   ? {
       JWT_ACCESS_SECRET: 'vault-test-secret-vault-test-secret-123',
-      KEY_ENCRYPTION_KEY: '0'.repeat(64),
       EDUBRIDGE_CLIENT_SECRET: 'test-partner-secret-test-partner-secret',
     }
   : {};

@@ -32,6 +32,7 @@ const SponsorStudentPage = lazy(() => import('@/pages/sponsor/SponsorStudentPage
 const MySponsorshipsPage = lazy(() => import('@/pages/sponsor/MySponsorshipsPage'));
 const AnalyticsPage = lazy(() => import('@/pages/admin/AnalyticsPage'));
 const AuditLogPage = lazy(() => import('@/pages/admin/AuditLogPage'));
+const CollegeKeysPage = lazy(() => import('@/pages/admin/CollegeKeysPage'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
 const TermsPage = lazy(() => import('@/pages/TermsPage'));
 
@@ -129,6 +130,7 @@ export default function App() {
                 <Route path="model" element={<ProtectedRoute roles={['ADMIN']}><ModelPage /></ProtectedRoute>} />
                 <Route path="analytics" element={<ProtectedRoute roles={['ADMIN']}><AnalyticsPage /></ProtectedRoute>} />
                 <Route path="audit" element={<ProtectedRoute roles={['ADMIN']}><AuditLogPage /></ProtectedRoute>} />
+                <Route path="college-keys" element={<ProtectedRoute roles={['ADMIN']}><CollegeKeysPage /></ProtectedRoute>} />
                 <Route path="users" element={<ProtectedRoute roles={['ADMIN']}><UsersPage /></ProtectedRoute>} />
                 <Route path="sponsorships" element={<ProtectedRoute roles={['ADMIN', 'SPONSOR', 'STUDENT']}><SponsorshipsRoute /></ProtectedRoute>} />
                 <Route path="preferences" element={<ProtectedRoute roles={['SPONSOR']}><PreferencesPage /></ProtectedRoute>} />

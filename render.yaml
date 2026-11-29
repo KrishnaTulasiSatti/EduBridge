@@ -35,6 +35,8 @@ services:
         value: edubridge
       - key: EDUVAULT_CLIENT_SECRET
         fromService: { type: web, name: eduvault-api, envVarKey: EDUBRIDGE_CLIENT_SECRET }
+      - key: EDUVAULT_ROOT_PUBLIC_KEY # type it in yourself; never copy it from EduVault's service
+        sync: false
       - key: PAN_REGISTRY_URL # e.g. https://pan-registry-api.onrender.com
         sync: false
       - key: PAN_REGISTRY_CLIENT_ID
@@ -91,7 +93,7 @@ services:
         sync: false
       - key: JWT_ACCESS_SECRET
         generateValue: true
-      - key: KEY_ENCRYPTION_KEY # 64 hex characters
+      - key: ROOT_PUBLIC_KEY # from npm run root-key (public half only)
         sync: false
       - key: EDUBRIDGE_CLIENT_ID
         value: edubridge

@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ActivationCodeResult,
+  AdminKeyDTO,
   ConsentRequestDTO,
+  InstitutionKeyDTO,
+  KeyCertificate,
+  PreparedIssue,
+  RootKeyInfo,
   InstitutionDTO,
   InstitutionStatus,
   MarksheetDTO,
@@ -34,7 +39,7 @@ export interface IssuerOverview {
     state: string;
     status: InstitutionStatus;
     approvedAt?: string;
-    signingKey?: { keyId: string; fingerprint: string; createdAt: string };
+    signingKey?: { keyId: string; fingerprint: string; createdAt: string; status: InstitutionKeyDTO['status'] };
   };
   students: number;
   linked: number;
@@ -96,7 +101,14 @@ export const vaultApi = {
   deleteMarksheet: async (id: string) => {
     await api.delete(`/issuer/marksheets/${id}`);
   },
-  issue: async (id: string) => (await api.post<{ marksheet: MarksheetDTO }>(`/issuer/marksheets/${id}/issue`)).data.marksheet,
+  prepareIssue: async (id: string) => (await api.post<PreparedIssue>(`/issuer/marksheets/${id}/prepare`)).data,
+  issue: async (id: string, signature: string) =>
+    (await api.post<{ marksheet: MarksheetDTO }>(`/issuer/marksheets/${id}/issue`, { signature })).data.marksheet,
+  signingKeys: async () => (await api.get<{ items: InstitutionKeyDTO[] }>('/issuer/signing-keys')).data.items,
+  registerKey: async (publicKey: string, proof: string) =>
+    (await api.post<{ key: InstitutionKeyDTO }>('/issuer/signing-keys', { publicKey, proof })).data.key,
+  retireKey: async (keyId: string, reason: string) =>
+    (await api.post<{ items: InstitutionKeyDTO[] }>(`/issuer/signing-keys/${encodeURIComponent(keyId)}/retire`, { reason })).data.items,
   revoke: async (id: string, reason: string) =>
     (await api.post<{ marksheet: MarksheetDTO }>(`/issuer/marksheets/${id}/revoke`, { reason })).data.marksheet,
 
@@ -106,6 +118,9 @@ export const vaultApi = {
     (await api.get<Page<InstitutionDTO>>(`/admin/institutions${qs(p)}`)).data,
   setInstitutionStatus: async (id: string, status: Exclude<InstitutionStatus, 'PENDING'>) =>
     (await api.patch<{ institution: InstitutionDTO }>(`/admin/institutions/${id}/status`, { status })).data.institution,
+  adminKeys: async () => (await api.get<{ root: RootKeyInfo; items: AdminKeyDTO[] }>('/admin/keys')).data,
+  certifyKey: async (institutionId: string, keyId: string, cert: KeyCertificate) =>
+    (await api.post<{ key: AdminKeyDTO }>(`/admin/institutions/${institutionId}/keys/${encodeURIComponent(keyId)}/certificate`, cert)).data.key,
   users: async (p: { search?: string; role?: string; status?: string; page?: number }) =>
     (await api.get<Page<VaultUser>>(`/admin/users${qs(p)}`)).data,
   setUserStatus: async (id: string, status: 'ACTIVE' | 'SUSPENDED') =>
@@ -169,7 +184,10 @@ export const ACTION_LABELS: Record<string, string> = {
   USER_STATUS_CHANGED: 'Account status changed',
   INSTITUTION_REGISTERED: 'Institution registered',
   INSTITUTION_STATUS_CHANGED: 'Institution status changed',
-  SIGNING_KEY_CREATED: 'Signing key created',
+  SIGNING_KEY_CREATED: 'Signing key created by college',
+  SIGNING_KEY_CERTIFIED: 'Signing key certified',
+  SIGNING_KEY_RETIRED: 'Signing key retired',
+  LEGACY_KEYS_RETIRED: 'Server-held keys retired',
   STUDENT_ENROLLED: 'Student enrolled',
   ACTIVATION_CODE_ISSUED: 'Activation code reissued',
   ENROLMENT_LINKED: 'Student account linked',

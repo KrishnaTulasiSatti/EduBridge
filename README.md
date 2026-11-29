@@ -77,6 +77,7 @@ The automated tests create their own fictional accounts (`apps/*/tests/fixtures.
 | `npm run typecheck` | Type-checks every workspace                   |
 | `npm run build`     | Production builds of API and web              |
 | `npm run seed`      | Creates the administrators and the PAN Registry's test records in the configured databases |
+| `npm run root-key`  | Creates EduVault's offline root key once (see *Chain of trust* below) |
 
 ## Security implemented (Phase 1)
 
@@ -108,14 +109,16 @@ Some Windows networks refuse Node's DNS lookup for `mongodb+srv` addresses. The 
 
 A separate, clearly labelled simulation of a DigiLocker-style locker. It is not affiliated with DigiLocker and all records are test data.
 
-- **Institutions** register and stay pending until an EduVault admin approves them; approval creates an **Ed25519 signing key**.
-  The private key is encrypted at rest (AES-256-GCM, `KEY_ENCRYPTION_KEY`); public keys are published at `/api/registry/issuers`.
+- **Institutions** register and stay pending until an EduVault admin approves them. Each institution then creates its **own
+  Ed25519 signing key in its browser**; EduVault never has the private key (see *Chain of trust* below).
+  Public keys and their root certificates are published at `/api/registry/issuers`.
 - Institutions **enrol students** with their email. EduVault **emails a one-time activation code** to the student, who uses it to open their account.
   The code is also shown once to the institution, in case the email does not arrive. **New code** sends a fresh one (to a corrected email if needed) and the old one stops working.
 - Institutions **upload the marksheet PDF** (checked by content, max 5 MB, stored privately) and enter only its key details:
   student, semester, academic year, exam session, result and an optional overall percentage. Marks are not typed in.
 - **Issuing** freezes those details together with the **PDF's SHA-256** into a canonical JSON record, hashes the record with
-  **SHA-256** and signs it with Ed25519, so neither the details nor a single byte of the PDF can change unnoticed.
+  **SHA-256**. The college's browser signs that hash with the college's key, and EduVault checks the signature before saving it.
+  So neither the details nor a single byte of the PDF can change unnoticed.
   Issued marksheets cannot be edited, only **revoked**.
 - **Consent flow** (“Verify using EduVault” on EduBridge):
   1. EduBridge's server asks EduVault for access (partner client ID + secret, registered redirect URI only, anti-forgery `state`).
@@ -124,8 +127,44 @@ A separate, clearly labelled simulation of a DigiLocker-style locker. It is not 
   4. EduBridge's server redeems it, fetches the issuer's public key from the registry **separately**, recomputes the hash and
      verifies the signature and that the received PDF matches the signed file hash, then compares name, roll number, institution and university with the application.
   5. EduBridge records issuer, document ID, key, hash, signature result, consent reference and time.
-     Result: `VERIFIED`, `REVIEW_REQUIRED` (mismatch or untrusted issuer), `REJECTED` (bad signature or revoked) or `SERVICE_UNAVAILABLE`.
+     Result: `VERIFIED`, `REVIEW_REQUIRED` (mismatch, untrusted issuer, uncertified or new key), `REJECTED` (bad signature, bad key certificate, blocked key or revoked) or `SERVICE_UNAVAILABLE`.
 - Students see their **sharing history**; admins see an append-only **activity log**.
+
+### Chain of trust (signing keys)
+
+EduVault used to be the single point of trust: it held every college's private key and also decided which public keys were real.
+Three layers now remove that:
+
+```
+Root key (offline file, held by the EduVault admin)
+  └─ signs a key certificate for each college key        Layer 2
+       └─ college key (file held by the college)          Layer 1
+            └─ signs marksheets
+EduBridge keeps its own copy of the root public key and remembers each college key it has accepted   Layer 3
+```
+
+1. **Colleges hold their own keys.** The key is made in the college's browser (`@noble/ed25519`) and saved as a
+   password-protected file (PBKDF2-SHA-256, 600,000 rounds + AES-256-GCM). Only the public key is sent, with a signature proving
+   the college holds the private key. To issue, the college opens the file in the browser; the server prepares the record and checks the signature.
+2. **An offline root key certifies college keys.** The admin opens the root key file on the *Key certificates* page, confirms
+   the fingerprint with the college **by phone**, and signs a certificate (college, key, valid for 2 years). EduBridge checks
+   the certificate with **its own copy** of the root public key (`EDUVAULT_ROOT_PUBLIC_KEY`), and checks signatures with the
+   certified key, not the registry's copy. Marksheets signed outside the certificate dates or after a key was retired are rejected.
+3. **EduBridge pins college keys.** The first certified key seen for a college is saved as trusted. A new key, or a different key
+   under a known key ID, is held on EduBridge's *College keys* page until an admin approves it; until then such marksheets go to review.
+
+**One-time setup**
+
+1. Run `npm run root-key` and choose a password. It writes the key file (`ROOT-xxxxxxxx.eduvault-key.json`, git-ignored) and
+   fills in `ROOT_PUBLIC_KEY` (EduVault) and `EDUVAULT_ROOT_PUBLIC_KEY` (EduBridge). Use `-- --out <folder>` to save the file straight to a USB drive.
+   Move the file somewhere safe and keep a second copy. On Render, set both variables **by hand**.
+2. Restart the APIs. Marksheet import on EduBridge stays off until `EDUVAULT_ROOT_PUBLIC_KEY` is set.
+3. Each college signs in to EduVault → *Signing key* → creates its key and downloads the file.
+4. The EduVault admin → *Key certificates* → opens the root key file → calls the college → certifies the key.
+
+**Older data.** On start-up, EduVault deletes the old server-held private keys and marks those keys *retired*. They can no longer
+sign. Marksheets they signed stay checkable once the admin certifies them under *Older keys held by EduVault* (certified only for the dates they were in use).
+`KEY_ENCRYPTION_KEY` is no longer used and can be removed from `.env`.
 
 ## Verification and volunteer workspace (Phase 4)
 

@@ -31,6 +31,16 @@ export default function IssuerHome() {
         }
       />
       {error && <Alert tone="danger" className="mb-6">{error}</Alert>}
+      {inst?.status === 'ACTIVE' && inst.signingKey?.status !== 'ACTIVE' && (
+        <Alert tone="warning" className="mb-6" title={inst.signingKey ? 'Your signing key is waiting for its certificate' : 'Create your signing key'}>
+          {inst.signingKey
+            ? 'The EduVault administrator will call you to confirm its fingerprint. You can prepare drafts in the meantime.'
+            : 'You need your own signing key before you can issue marksheets.'}{' '}
+          <Link to="/dashboard/signing-key" className="underline">
+            Open the Signing key page
+          </Link>
+        </Alert>
+      )}
       {inst?.status === 'SUSPENDED' && (
         <Alert tone="warning" className="mb-6" title="Your institution is suspended">
           You can view existing records, but cannot enrol students or issue marksheets. Contact the EduVault administrator.
@@ -97,8 +107,17 @@ export default function IssuerHome() {
                   ['Institution code', inst.code],
                   ['Approved', inst.approvedAt ? formatDate(inst.approvedAt) : undefined],
                   [
-                    'Signing key fingerprint',
-                    inst.signingKey ? <span className="font-mono text-[13px]">{inst.signingKey.fingerprint}</span> : undefined,
+                    'Signing key',
+                    inst.signingKey ? (
+                      <span className="font-mono text-[13px]">
+                        {inst.signingKey.fingerprint}
+                        {inst.signingKey.status === 'AWAITING_CERTIFICATE' && <span className="ml-2 font-sans text-warning">waiting for certificate</span>}
+                      </span>
+                    ) : (
+                      <Link to="/dashboard/signing-key" className="text-primary-ink hover:underline">
+                        Create a key
+                      </Link>
+                    ),
                   ],
                 ]}
               />
@@ -106,8 +125,8 @@ export default function IssuerHome() {
               <Skeleton className="h-40" />
             )}
             <p className="mt-5 text-[13px] leading-relaxed text-subtle">
-              Your private key never leaves EduVault. The fingerprint above identifies the public key that others use to check your
-              signatures.
+              Your institution keeps its own private key in a password-protected file. EduVault only has the public key, which others
+              use to check your signatures.
             </p>
           </CardBody>
         </Card>

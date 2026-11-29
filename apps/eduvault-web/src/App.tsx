@@ -20,6 +20,8 @@ const StudentsPage = lazy(() => import('@/pages/issuer/StudentsPage'));
 const MarksheetsPage = lazy(() => import('@/pages/issuer/MarksheetsPage'));
 const MarksheetEditor = lazy(() => import('@/pages/issuer/MarksheetEditor'));
 const IssuerMarksheetPage = lazy(() => import('@/pages/issuer/IssuerMarksheetPage'));
+const SigningKeyPage = lazy(() => import('@/pages/issuer/SigningKeyPage'));
+const KeyCertificatesPage = lazy(() => import('@/pages/admin/KeyCertificatesPage'));
 const AdminHome = lazy(() => import('@/pages/admin/AdminHome'));
 const InstitutionsPage = lazy(() => import('@/pages/admin/InstitutionsPage'));
 const AccountsPage = lazy(() => import('@/pages/admin/AccountsPage'));
@@ -89,8 +91,10 @@ export default function App() {
                 <Route path="marksheets/new" element={<ProtectedRoute roles={['ISSUER']}><MarksheetEditor /></ProtectedRoute>} />
                 <Route path="marksheets/:id" element={<ProtectedRoute roles={['ISSUER']}><IssuerMarksheetPage /></ProtectedRoute>} />
                 <Route path="marksheets/:id/edit" element={<ProtectedRoute roles={['ISSUER']}><MarksheetEditor /></ProtectedRoute>} />
+                <Route path="signing-key" element={<ProtectedRoute roles={['ISSUER']}><SigningKeyPage /></ProtectedRoute>} />
                 {/* Administrator */}
                 <Route path="institutions" element={<ProtectedRoute roles={['ADMIN']}><InstitutionsPage /></ProtectedRoute>} />
+                <Route path="key-certificates" element={<ProtectedRoute roles={['ADMIN']}><KeyCertificatesPage /></ProtectedRoute>} />
                 <Route path="accounts" element={<ProtectedRoute roles={['ADMIN']}><AccountsPage /></ProtectedRoute>} />
                 <Route path="activity" element={<ProtectedRoute roles={['ADMIN']}><ActivityPage /></ProtectedRoute>} />
               </Route>

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Skeleton } from '@/components/dashboard/widgets';
+import { KeyFileUnlock } from '@/components/keys/KeyFileUnlock';
 import { MarksheetDocument } from '@/components/records/MarksheetDocument';
 import { Alert } from '@/components/ui/alert';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -10,6 +11,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Field, Textarea } from '@/components/ui/input';
 import { useAuth } from '@/context/AuthContext';
 import { getErrorMessage } from '@/lib/api';
+import { signHash, useOpenedKey } from '@/lib/keyfile';
 import { useLoad, vaultApi } from '@/lib/vault';
 
 export default function IssuerMarksheetPage() {
@@ -22,6 +24,18 @@ export default function IssuerMarksheetPage() {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const signingKey = useOpenedKey('INSTITUTION');
+
+  /** The server freezes the record; this browser signs it with the college's own key; the server checks the signature. */
+  const issueAndSign = async () => {
+    if (!signingKey) return;
+    const prepared = await vaultApi.prepareIssue(id);
+    if (prepared.keyId !== signingKey.keyId) {
+      throw new Error(`The open key file is ${signingKey.keyId}, but your institution’s active key is ${prepared.keyId}.`);
+    }
+    setData(await vaultApi.issue(id, await signHash(prepared.documentHash, signingKey.secretKey)));
+    toast.success('Marksheet issued and signed');
+  };
 
   const close = () => {
     setDialog(null);
@@ -35,7 +49,7 @@ export default function IssuerMarksheetPage() {
       await fn();
       setDialog(null);
     } catch (e) {
-      setActionError(getErrorMessage(e));
+      setActionError(e instanceof Error && !('isAxiosError' in e) ? e.message : getErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -83,27 +97,20 @@ export default function IssuerMarksheetPage() {
         open={dialog === 'issue'}
         onClose={close}
         title="Issue this marksheet?"
-        description="EduVault will sign it with your institution’s private key. After that it cannot be edited — only revoked — and the student will be able to see and share it."
+        description="It is signed in this browser with your institution’s key. After that it cannot be edited — only revoked — and the student will be able to see and share it."
         footer={
           <>
             <Button variant="ghost" onClick={close}>
               Cancel
             </Button>
-            <Button
-              loading={busy}
-              onClick={() =>
-                run(async () => {
-                  setData(await vaultApi.issue(id));
-                  toast.success('Marksheet issued and signed');
-                })
-              }
-            >
+            <Button loading={busy} disabled={!signingKey} onClick={() => run(issueAndSign)}>
               Issue and sign
             </Button>
           </>
         }
       >
-        {actionError && <Alert tone="danger">{actionError}</Alert>}
+        <KeyFileUnlock purpose="INSTITUTION" />
+        {actionError && <Alert tone="danger" className="mt-3">{actionError}</Alert>}
       </Dialog>
 
       <Dialog

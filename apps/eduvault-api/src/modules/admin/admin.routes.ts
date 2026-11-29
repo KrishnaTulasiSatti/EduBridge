@@ -10,8 +10,9 @@ import { AUDIT_ACTIONS, audit } from '../audit/audit.service';
 import { revokeAllSessions, toVaultUser } from '../auth/auth.service';
 import { User } from '../auth/user.model';
 import { AccessRequest } from '../consent/accessRequest.model';
-import { Institution, activeKey, type InstitutionDoc } from '../institutions/institution.model';
-import { generateSigningKey } from '../institutions/keys';
+import { Institution, currentKey, type InstitutionDoc } from '../institutions/institution.model';
+import { rootKeyInfo } from '../institutions/keys';
+import { adminKeys, certifyKey } from '../institutions/signingKeys.service';
 import { Marksheet, StudentRecord } from '../records/models';
 
 export const adminRouter = Router();
@@ -28,7 +29,7 @@ const listQuery = z.object({
 
 async function toInstitutionDTO(i: InstitutionDoc, withCounts = false): Promise<InstitutionDTO> {
   const contact = i.contact ? await User.findById(i.contact).select('fullName designation email') : null;
-  const key = activeKey(i);
+  const key = currentKey(i);
   const dto: InstitutionDTO = {
     id: i.id,
     name: i.name,
@@ -39,7 +40,7 @@ async function toInstitutionDTO(i: InstitutionDoc, withCounts = false): Promise<
     website: i.website ?? undefined,
     status: i.status as InstitutionStatus,
     contact: contact ? { name: contact.fullName, designation: contact.designation ?? undefined, email: contact.email } : undefined,
-    signingKey: key ? { keyId: key.keyId, fingerprint: key.fingerprint, createdAt: key.createdAt.toISOString() } : undefined,
+    signingKey: key ? { keyId: key.keyId, fingerprint: key.fingerprint, createdAt: key.createdAt.toISOString(), status: key.status } : undefined,
     approvedAt: i.approvedAt?.toISOString(),
     createdAt: i.createdAt.toISOString(),
   };
@@ -114,12 +115,7 @@ async function changeInstitutionStatus(id: string, status: Exclude<InstitutionSt
       inst.approvedAt = new Date();
       inst.approvedBy = new Types.ObjectId(adminId);
     }
-    // A trusted issuer needs a signing key; create one on first approval.
-    if (!activeKey(inst)) {
-      const key = generateSigningKey(inst.code);
-      inst.signingKeys.push(key);
-      await audit({ actorId: adminId, actorRole: 'ADMIN', action: AUDIT_ACTIONS.SIGNING_KEY_CREATED, resourceType: 'Institution', resourceId: inst.id, metadata: { keyId: key.keyId, fingerprint: key.fingerprint }, req });
-    }
+    // The college creates its own signing key in its browser; EduVault never makes one for it.
     await User.updateMany({ _id: { $in: issuerIds }, status: 'PENDING_APPROVAL' }, { status: 'ACTIVE' });
   }
   if (status === 'REJECTED') {
@@ -134,6 +130,23 @@ async function changeInstitutionStatus(id: string, status: Exclude<InstitutionSt
 adminRouter.patch('/institutions/:id/status', validateBody(institutionStatusSchema), async (req, res) => {
   const inst = await changeInstitutionStatus(String(req.params.id), req.body.status, req.user!.id, req, req.body.note);
   res.json({ institution: await toInstitutionDTO(inst, true) });
+});
+
+/* ----------------------------------------------------- Key certificates */
+
+adminRouter.get('/keys', async (_req, res) => {
+  res.json({ root: rootKeyInfo(), items: await adminKeys() });
+});
+
+const certificateSchema = z.object({
+  payload: z.object({ schema: z.literal('eduvault.key-certificate/v1') }).passthrough(),
+  signature: z.string().trim().max(100),
+});
+
+/** Stores a certificate signed in the administrator's browser with the offline root key. */
+adminRouter.post('/institutions/:id/keys/:keyId/certificate', validateBody(certificateSchema), async (req, res) => {
+  const cert = req.body as unknown as Parameters<typeof certifyKey>[3];
+  res.json({ key: await certifyKey(req.user!.id, String(req.params.id), String(req.params.keyId), cert, req) });
 });
 
 /* --------------------------------------------------------------- Users */

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
-import { canonicalJson, type IssuerRegistryEntry, type RedeemResponse } from '@eduvault/shared';
-import type { DocumentStatus, DocumentVerificationDTO, VerificationCheck } from '@edubridge/shared';
+import { canonicalJson, ED25519_SPKI_PREFIX_HEX, type IssuerRegistryEntry, type RedeemResponse, type RegistryKey } from '@eduvault/shared';
+import type { DocumentStatus, DocumentVerificationDTO, KeyPinState, VerificationCheck } from '@edubridge/shared';
 
 /* ------------------------------------------------------------ Matching */
 
@@ -40,29 +40,127 @@ export function rollNumbersMatch(a: string, b: string) {
   return !!n(a) && n(a) === n(b);
 }
 
+/* ------------------------------------------------------------ Keys */
+
+const sha256 = (data: string | Buffer) => crypto.createHash('sha256').update(data).digest('hex');
+
+/** Raw 32-byte Ed25519 public key (base64url) → Node public key, or null if it is not one. */
+function publicKeyFromRaw(raw: string | undefined) {
+  try {
+    const bytes = Buffer.from(raw ?? '', 'base64url');
+    if (bytes.length !== 32) return null;
+    return crypto.createPublicKey({ key: Buffer.concat([Buffer.from(ED25519_SPKI_PREFIX_HEX, 'hex'), bytes]), format: 'der', type: 'spki' });
+  } catch {
+    return null;
+  }
+}
+
+function ed25519Verify(key: crypto.KeyObject | null, hashHex: string, signatureB64: string) {
+  if (!key) return false;
+  try {
+    return crypto.verify(null, Buffer.from(hashHex, 'hex'), key, Buffer.from(signatureB64, 'base64'));
+  } catch {
+    return false;
+  }
+}
+
+/** Same fingerprint format EduVault shows: SHA-256 of the DER key, 8 groups of 4. */
+export function fingerprintOfRaw(raw: string) {
+  const key = publicKeyFromRaw(raw);
+  if (!key) return '';
+  const hex = sha256(key.export({ type: 'spki', format: 'der' })).slice(0, 32).toUpperCase();
+  return hex.match(/.{4}/g)!.join(' ');
+}
+
+export type CertificateProblem =
+  | 'NO_ROOT'
+  | 'NO_KEY'
+  | 'NO_CERTIFICATE'
+  | 'BAD_CERTIFICATE'
+  | 'OUTSIDE_VALIDITY'
+  | 'AFTER_RETIREMENT';
+
+export interface CertificateCheck {
+  certified: boolean;
+  problem?: CertificateProblem;
+  key?: RegistryKey;
+  /** The public key named in a valid certificate. Signatures are checked with this, not the registry's copy. */
+  certifiedPublicKey?: string;
+  validTo?: string;
+}
+
+/**
+ * Layer 2: the college key must carry a certificate signed by EduVault's root key. The root public key
+ * comes from EduBridge's OWN configuration, so EduVault cannot vouch for a key on its own.
+ */
+export function checkKeyCertificate(shared: RedeemResponse['document'], issuer: IssuerRegistryEntry | null, rootPublicKey: string): CertificateCheck {
+  const key = issuer?.keys.find((k) => k.keyId === shared.signature.keyId);
+  const root = publicKeyFromRaw(rootPublicKey);
+  if (!root) return { certified: false, problem: 'NO_ROOT', key };
+  if (!key) return { certified: false, problem: 'NO_KEY' };
+  const cert = key.certificate;
+  if (!cert?.payload || !cert.signature) return { certified: false, problem: 'NO_CERTIFICATE', key };
+
+  const p = cert.payload;
+  const describesKey =
+    p.schema === 'eduvault.key-certificate/v1' &&
+    p.algorithm === 'Ed25519' &&
+    p.keyId === shared.signature.keyId &&
+    p.institution?.institutionId === shared.payload.issuer.institutionId &&
+    !!publicKeyFromRaw(p.publicKey);
+  if (!describesKey || !ed25519Verify(root, sha256(canonicalJson(p)), cert.signature)) {
+    return { certified: false, problem: 'BAD_CERTIFICATE', key };
+  }
+
+  const issuedAt = new Date(shared.payload.issuedAt);
+  if (Number.isNaN(+issuedAt) || issuedAt < new Date(p.validFrom) || issuedAt > new Date(p.validTo)) {
+    return { certified: false, problem: 'OUTSIDE_VALIDITY', key, certifiedPublicKey: p.publicKey, validTo: p.validTo };
+  }
+  // A key the college retired (for example because it was lost) cannot sign after that date.
+  if (key.retiredAt && issuedAt > new Date(key.retiredAt)) {
+    return { certified: false, problem: 'AFTER_RETIREMENT', key, certifiedPublicKey: p.publicKey, validTo: p.validTo };
+  }
+  return { certified: true, key, certifiedPublicKey: p.publicKey, validTo: p.validTo };
+}
+
+const CERTIFICATE_NOTES: Record<CertificateProblem, string> = {
+  NO_ROOT: 'EduBridge has no copy of EduVault’s root key, so the college key could not be checked.',
+  NO_KEY: 'The signing key is not in the EduVault registry.',
+  NO_CERTIFICATE: 'The college’s signing key has no certificate from EduVault’s root key yet.',
+  BAD_CERTIFICATE: 'The certificate of the signing key is not signed by EduVault’s root key, or does not match the key. The registry may have been changed.',
+  OUTSIDE_VALIDITY: 'The marksheet was signed outside the dates the signing key was certified for.',
+  AFTER_RETIREMENT: 'The marksheet was signed after the college retired this signing key.',
+};
+
+const PIN_NOTES: Record<Exclude<KeyPinState, 'TRUSTED'>, string> = {
+  NEW_KEY: 'The college has started using a new signing key. An EduBridge admin must approve it.',
+  CHANGED: 'A different key appeared under a key ID EduBridge already knows. An EduBridge admin must check it.',
+  BLOCKED: 'An EduBridge admin has blocked this signing key.',
+};
+
 /* --------------------------------------------------------- Signature */
 
-/** Recomputes the SHA-256 of the canonical document and checks the Ed25519 signature with the issuer's public key. */
-export function checkSignature(shared: RedeemResponse['document'], issuer: IssuerRegistryEntry | null) {
-  const computedHash = crypto.createHash('sha256').update(canonicalJson(shared.payload)).digest('hex');
+/**
+ * Recomputes the SHA-256 of the canonical document and checks the Ed25519 signature.
+ * When the key's certificate is valid, the certified public key is used; otherwise the registry's copy.
+ */
+export function checkSignature(shared: RedeemResponse['document'], issuer: IssuerRegistryEntry | null, cert?: CertificateCheck) {
+  const computedHash = sha256(canonicalJson(shared.payload));
   const hashMatches = computedHash === shared.signature.documentHash;
   // The PDF itself is covered by the signature through its SHA-256 in the payload.
-  const fileHash = crypto.createHash('sha256').update(Buffer.from(shared.fileBase64 ?? '', 'base64')).digest('hex');
+  const fileHash = sha256(Buffer.from(shared.fileBase64 ?? '', 'base64'));
   const fileHashMatches = !!shared.payload.file?.sha256 && fileHash === shared.payload.file.sha256;
   const key = issuer?.keys.find((k) => k.keyId === shared.signature.keyId);
-  let signatureValid = false;
-  if (key && shared.signature.algorithm === 'Ed25519') {
+  let publicKey: crypto.KeyObject | null = null;
+  if (cert?.certifiedPublicKey) publicKey = publicKeyFromRaw(cert.certifiedPublicKey);
+  else if (key) {
     try {
-      signatureValid = crypto.verify(
-        null,
-        Buffer.from(computedHash, 'hex'),
-        crypto.createPublicKey(key.publicKeyPem),
-        Buffer.from(shared.signature.signature, 'base64'),
-      );
+      publicKey = crypto.createPublicKey(key.publicKeyPem);
     } catch {
-      signatureValid = false;
+      publicKey = null;
     }
   }
+  const signatureValid = shared.signature.algorithm === 'Ed25519' && ed25519Verify(publicKey, computedHash, shared.signature.signature);
   return { computedHash, hashMatches, fileHashMatches, signatureValid, key };
 }
 
@@ -75,14 +173,24 @@ export interface ApplicantDetails {
   university?: string;
 }
 
+export interface KeyTrust {
+  certificate: CertificateCheck;
+  /** EduBridge's own record of the key. Only looked up for certified keys. */
+  pin?: KeyPinState;
+}
+
 export function assessMarksheet(
   shared: RedeemResponse,
   issuer: IssuerRegistryEntry | null,
   applicant: ApplicantDetails,
+  trust: KeyTrust,
 ): { status: DocumentStatus; verification: DocumentVerificationDTO } {
   const doc = shared.document;
   const p = doc.payload;
-  const sig = checkSignature(doc, issuer);
+  const sig = checkSignature(doc, issuer, trust.certificate);
+  const cert = trust.certificate;
+  const certFatal = cert.problem === 'BAD_CERTIFICATE' || cert.problem === 'OUTSIDE_VALIDITY' || cert.problem === 'AFTER_RETIREMENT';
+  const keyNote = cert.problem ? CERTIFICATE_NOTES[cert.problem] : trust.pin && trust.pin !== 'TRUSTED' ? PIN_NOTES[trust.pin] : undefined;
   // The issuer must be in the registry under the same ID the document names, and currently trusted.
   const issuerTrusted = !!issuer && issuer.institutionId === p.issuer.institutionId && issuer.status === 'ACTIVE';
 
@@ -106,6 +214,12 @@ export function assessMarksheet(
   } else if (doc.status === 'REVOKED') {
     status = 'REJECTED';
     summary = 'The signature is valid, but the institution has revoked this marksheet.';
+  } else if (certFatal || trust.pin === 'BLOCKED') {
+    status = 'REJECTED';
+    summary = `The signature matches, but the signing key cannot be trusted. ${keyNote}`;
+  } else if (!cert.certified || (trust.pin && trust.pin !== 'TRUSTED')) {
+    status = 'REVIEW_REQUIRED';
+    summary = `The signature is valid, but the signing key still needs checking. ${keyNote} A reviewer will check the marksheet.`;
   } else if (!issuerTrusted) {
     status = 'REVIEW_REQUIRED';
     summary = 'The signature is valid, but the issuing institution is not currently a trusted issuer. A reviewer will check it.';
@@ -128,7 +242,11 @@ export function assessMarksheet(
       documentStatus: doc.status,
       issuer: { ...p.issuer, registryStatus: issuer?.status },
       keyId: doc.signature.keyId,
-      keyFingerprint: sig.key?.fingerprint,
+      keyFingerprint: cert.certifiedPublicKey ? fingerprintOfRaw(cert.certifiedPublicKey) : sig.key?.fingerprint,
+      keyCertified: cert.certified,
+      keyCustody: sig.key?.custody,
+      keyPin: trust.pin,
+      keyNote,
       documentHash: sig.computedHash,
       hashMatches: sig.hashMatches,
       fileHashMatches: sig.fileHashMatches,

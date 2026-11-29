@@ -2,12 +2,22 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { Types } from 'mongoose';
 import { z } from 'zod';
-import { accessRequestSchema, enrolmentCheckSchema, redeemSchema, type IssuerRegistryEntry, type InstitutionStatus } from '@eduvault/shared';
+import {
+  accessRequestSchema,
+  enrolmentCheckSchema,
+  redeemSchema,
+  type InstitutionStatus,
+  type IssuerRegistryEntry,
+  type KeyCertificatePayload,
+  type KeyCustody,
+  type SigningKeyStatus,
+} from '@eduvault/shared';
 import { env } from '../../config/env';
 import { authenticate, requireRole } from '../../middleware/auth';
 import { validateBody } from '../../middleware/validate';
 import { AppError } from '../../utils/AppError';
 import { Institution } from '../institutions/institution.model';
+import { rootKeyInfo } from '../institutions/keys';
 import * as svc from './consent.service';
 import { authenticatePartner } from './partners';
 
@@ -64,9 +74,28 @@ function toEntry(i: InstanceType<typeof Institution>): IssuerRegistryEntry {
     university: i.university,
     code: i.code,
     status: i.status as InstitutionStatus,
-    keys: i.signingKeys.map((k) => ({ keyId: k.keyId, algorithm: 'Ed25519', publicKeyPem: k.publicKeyPem, fingerprint: k.fingerprint, createdAt: k.createdAt.toISOString() })),
+    // Keys still waiting for a certificate have never signed anything, so they are not published.
+    keys: i.signingKeys
+      .filter((k) => k.status !== 'AWAITING_CERTIFICATE')
+      .map((k) => ({
+        keyId: k.keyId,
+        algorithm: 'Ed25519' as const,
+        publicKeyPem: k.publicKeyPem,
+        publicKey: k.publicKey,
+        fingerprint: k.fingerprint,
+        createdAt: k.createdAt.toISOString(),
+        status: k.status as SigningKeyStatus,
+        custody: k.custody as KeyCustody,
+        retiredAt: k.retiredAt?.toISOString(),
+        certificate: k.certificate ? { payload: k.certificate.payload as KeyCertificatePayload, signature: k.certificate.signature } : undefined,
+      })),
   };
 }
+
+/** The root public key this server uses. Partners must not trust it from here: they keep their own copy. */
+registryRouter.get('/root', (_req, res) => {
+  res.json(rootKeyInfo());
+});
 
 /** Public keys of registered institutions, so anyone can check an EduVault signature. */
 registryRouter.get('/issuers', async (_req, res) => {

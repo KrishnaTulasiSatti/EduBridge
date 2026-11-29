@@ -11,8 +11,9 @@ import { requireDraft, toApplicationDTO } from '../applications/applications.ser
 import { AUDIT_ACTIONS, audit } from '../audit/audit.service';
 import { User } from '../auth/user.model';
 import { sha256, sniffMimeType, storage } from '../storage/storage';
+import { pinKey } from './trustedKeys';
 import { VaultError, vaultClient } from './vaultClient';
-import { assessMarksheet } from './verify';
+import { assessMarksheet, checkKeyCertificate, fingerprintOfRaw, type KeyTrust } from './verify';
 
 /* ------------------------------------------------------------- Model */
 
@@ -39,6 +40,9 @@ const fromVault = (err: unknown) => (err instanceof VaultError ? AppError.badReq
 /* ----------------------------------------------------------- Start */
 
 export async function startImport(userId: string, req: Request) {
+  if (!env.EDUVAULT_ROOT_PUBLIC_KEY) {
+    throw new AppError(503, 'EDUVAULT_NOT_CONFIGURED', 'EduVault import is not set up on this server yet (the EduVault root key is missing). Please upload a scanned copy instead.');
+  }
   const app = await requireDraft(userId);
   const profile = await StudentProfile.findOne({ user: userId });
   if (!profile?.education?.rollNumber || !profile.education.institutionName) {
@@ -108,13 +112,39 @@ export async function completeImport(userId: string, input: { state: string; cod
     else registryUnavailable = true;
   }
 
+  // Layer 2: the key must be certified by the root key EduBridge itself holds a copy of.
+  // Layer 3: a certified key is then compared with the keys EduBridge has accepted before for this college.
+  const trust: KeyTrust = { certificate: checkKeyCertificate(shared.document, issuer, env.EDUVAULT_ROOT_PUBLIC_KEY) };
+  const cert = trust.certificate;
+  if (issuer && cert.certifiedPublicKey && cert.problem !== 'BAD_CERTIFICATE') {
+    trust.pin = await pinKey(
+      {
+        institutionId: issuer.institutionId,
+        institutionName: issuer.name,
+        institutionCode: issuer.code,
+        keyId: shared.document.signature.keyId,
+        publicKey: cert.certifiedPublicKey,
+        fingerprint: fingerprintOfRaw(cert.certifiedPublicKey),
+        custody: cert.key?.custody ?? 'INSTITUTION',
+        certificateValidTo: cert.validTo,
+      },
+      userId,
+      req,
+    );
+  }
+
   const [user, profile] = await Promise.all([User.findById(userId).select('fullName'), StudentProfile.findOne({ user: userId })]);
-  const assessed = assessMarksheet(shared, issuer, {
-    fullName: user!.fullName,
-    rollNumber: profile?.education?.rollNumber ?? undefined,
-    institutionName: profile?.education?.institutionName ?? undefined,
-    university: profile?.education?.university ?? undefined,
-  });
+  const assessed = assessMarksheet(
+    shared,
+    issuer,
+    {
+      fullName: user!.fullName,
+      rollNumber: profile?.education?.rollNumber ?? undefined,
+      institutionName: profile?.education?.institutionName ?? undefined,
+      university: profile?.education?.university ?? undefined,
+    },
+    trust,
+  );
   let status: DocumentStatus = assessed.status;
   if (registryUnavailable) {
     status = 'SERVICE_UNAVAILABLE';
@@ -162,6 +192,8 @@ export async function completeImport(userId: string, input: { state: string; cod
       issuer: shared.document.payload.issuer.name,
       consentReference: shared.consentReference,
       signatureValid: assessed.verification.signatureValid,
+      keyCertified: assessed.verification.keyCertified,
+      keyPin: assessed.verification.keyPin,
       status,
     },
     req,

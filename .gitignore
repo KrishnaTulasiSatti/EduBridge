@@ -18,6 +18,7 @@ apps/ml-service/models
 !.env.example
 *.pem
 *.key
+*.eduvault-key.json
 
 # Local documents (handbook PDFs etc.), not part of the code
 docs/
