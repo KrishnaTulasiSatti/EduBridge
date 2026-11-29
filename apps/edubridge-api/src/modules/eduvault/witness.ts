@@ -147,13 +147,18 @@ export async function provenInLog(data: LogEntryData, sth: SignedTreeHead) {
 }
 
 /** Full check for one imported marksheet: the log is consistent, and both its key certificate and its issue are logged. */
-export async function checkTransparency(keyEntry: LogEntryData, documentEntry: LogEntryData, actorId: string, req?: Request): Promise<TransparencyCheck> {
+export async function checkTransparency(
+  keyEntry: LogEntryData,
+  documentEntry: LogEntryData,
+  actorId: string,
+  req?: Request,
+): Promise<{ result: TransparencyCheck; sth: SignedTreeHead }> {
   const { sth, problem } = await witnessLog(actorId, req);
-  if (problem) return { treeSize: sth.head.treeSize, keyLogged: false, documentLogged: false, problem };
+  if (problem) return { result: { treeSize: sth.head.treeSize, keyLogged: false, documentLogged: false, problem }, sth };
   const [keyLogged, documentLogged] = await Promise.all([provenInLog(keyEntry, sth), provenInLog(documentEntry, sth)]);
   const result: TransparencyCheck = { treeSize: sth.head.treeSize, keyLogged, documentLogged };
   if (!keyLogged || !documentLogged) result.problem = 'NOT_LOGGED';
-  return result;
+  return { result, sth };
 }
 
 /* ------------------------------------------------------------- Admin */

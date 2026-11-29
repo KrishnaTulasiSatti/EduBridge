@@ -187,3 +187,35 @@ export function verifyConsistency(first: number, second: number, firstHash: stri
   }
   return fr === firstHash && sr === secondHash && sn === 0;
 }
+
+/* ------------------------------------------------------- Blockchain (Model C) */
+
+/** Human-readable ABI of apps/chain/contracts/EduVaultAnchor.sol (ethers v6 format). */
+export const ANCHOR_ABI = [
+  'function anchor(uint64 treeSize, bytes32 rootHash)',
+  'function anchorCount() view returns (uint256)',
+  'function anchorAt(uint256 index) view returns (tuple(uint64 treeSize, uint64 timestamp, bytes32 rootHash))',
+  'function latest() view returns (tuple(uint64 treeSize, uint64 timestamp, bytes32 rootHash))',
+  'function operator() view returns (address)',
+  'event Anchored(uint256 indexed index, uint64 treeSize, bytes32 rootHash, uint64 timestamp)',
+] as const;
+
+/** One anchor as read from the chain. `rootHash` is hex without 0x, like the log's root. */
+export interface ChainAnchor {
+  index: number;
+  treeSize: number;
+  rootHash: string;
+  /** Block time, ISO. Set by the chain, not by EduVault. */
+  timestamp: string;
+}
+
+export interface AnchorRecordDTO extends ChainAnchor {
+  txHash: string;
+  blockNumber: number;
+  gasUsed?: number;
+}
+
+export interface AnchorsResponse {
+  chain: { name: string; contract: string; explorerUrl?: string; chainId?: number } | null;
+  items: AnchorRecordDTO[];
+}

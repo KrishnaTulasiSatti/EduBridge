@@ -1,0 +1,25 @@
+{
+  "name": "@edubridge/chain",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Model C: the EduVaultAnchor smart contract that anchors EduVault's transparency log on a blockchain",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "node": "hardhat node",
+    "dev": "node scripts/dev.js",
+    "deploy:local": "hardhat run scripts/deploy.js --network localhost",
+    "deploy:amoy": "hardhat run scripts/deploy.js --network amoy",
+    "deploy:sepolia": "hardhat run scripts/deploy.js --network sepolia"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-ethers": "^3.1.4",
+    "chai": "^4.5.0",
+    "dotenv": "^16.4.7",
+    "ethers": "^6.17.0",
+    "hardhat": "^2.30.0"
+  },
+  "optionalDependencies": {
+    "@nomicfoundation/edr-win32-x64-msvc": "0.26.0"
+  }
+}

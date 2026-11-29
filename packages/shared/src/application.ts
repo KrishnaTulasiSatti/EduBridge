@@ -291,6 +291,21 @@ export interface TransparencyCheck {
   problem?: 'BAD_SIGNATURE' | 'LOG_KEY_CHANGED' | 'SHRUNK' | 'FORKED' | 'NOT_LOGGED';
 }
 
+/** Result of checking EduVault's blockchain anchors for one imported marksheet. */
+export interface ChainCheck {
+  anchorCount: number;
+  latestTreeSize?: number;
+  latestAt?: string;
+  /** Block time of the anchor that contains this marksheet: it existed by then. */
+  anchoredAt?: string;
+  anchorIndex?: number;
+  /** Issued recently, not in an anchor yet. Not a problem. */
+  pending: boolean;
+  /** When an anchor should already contain a backdated marksheet. */
+  dueAnchorAt?: string;
+  problem?: 'CHAIN_MISMATCH' | 'BEHIND_CHAIN' | 'BACKDATED';
+}
+
 /** EduBridge's record of the last EduVault log state it accepted. */
 export interface LogWitnessDTO {
   logPublicKey?: string;
@@ -364,6 +379,8 @@ export interface DocumentVerificationDTO {
   keyNote?: string;
   /** Model B: what EduBridge found in EduVault's public transparency log. Missing when the check is switched off. */
   transparency?: TransparencyCheck;
+  /** Model C: what EduBridge found on the blockchain. Missing when the chain check is off. */
+  chain?: ChainCheck;
   checks: VerificationCheck[];
   summary: string;
   marksheet: {

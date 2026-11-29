@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { canonicalJson, ED25519_SPKI_PREFIX_HEX, type IssuerRegistryEntry, type RedeemResponse, type RegistryKey } from '@eduvault/shared';
-import type { DocumentStatus, DocumentVerificationDTO, KeyPinState, TransparencyCheck, VerificationCheck } from '@edubridge/shared';
+import type { ChainCheck, DocumentStatus, DocumentVerificationDTO, KeyPinState, TransparencyCheck, VerificationCheck } from '@edubridge/shared';
 
 /* ------------------------------------------------------------ Matching */
 
@@ -146,6 +146,12 @@ export const LOG_NOTES: Record<NonNullable<TransparencyCheck['problem']>, string
   NOT_LOGGED: 'The college key or this marksheet is not in EduVault’s public log.',
 };
 
+export const CHAIN_NOTES: Record<NonNullable<ChainCheck['problem']>, string> = {
+  CHAIN_MISMATCH: 'EduVault’s log does not match the version anchored on the blockchain. Its history was changed.',
+  BEHIND_CHAIN: 'EduVault’s log is smaller than the version anchored on the blockchain. Entries were removed.',
+  BACKDATED: 'The marksheet claims an issue date, but it was not in the blockchain anchor made soon after that date. It may have been backdated.',
+};
+
 /* --------------------------------------------------------- Signature */
 
 /**
@@ -187,6 +193,8 @@ export interface KeyTrust {
   pin?: KeyPinState;
   /** Model B: the transparency log check. Missing when switched off or not reached. */
   transparency?: TransparencyCheck;
+  /** Model C: the blockchain anchor check. */
+  chain?: ChainCheck;
 }
 
 export function assessMarksheet(
@@ -201,13 +209,16 @@ export function assessMarksheet(
   const cert = trust.certificate;
   const certFatal = cert.problem === 'BAD_CERTIFICATE' || cert.problem === 'OUTSIDE_VALIDITY' || cert.problem === 'AFTER_RETIREMENT';
   const logProblem = trust.transparency?.problem;
+  const chainProblem = trust.chain?.problem;
   const keyNote = cert.problem
     ? CERTIFICATE_NOTES[cert.problem]
     : trust.pin && trust.pin !== 'TRUSTED'
       ? PIN_NOTES[trust.pin]
       : logProblem
         ? LOG_NOTES[logProblem]
-        : undefined;
+        : chainProblem
+          ? CHAIN_NOTES[chainProblem]
+          : undefined;
   // The issuer must be in the registry under the same ID the document names, and currently trusted.
   const issuerTrusted = !!issuer && issuer.institutionId === p.issuer.institutionId && issuer.status === 'ACTIVE';
 
@@ -240,6 +251,9 @@ export function assessMarksheet(
   } else if (logProblem) {
     status = 'REVIEW_REQUIRED';
     summary = `The signature is valid, but the public log check did not pass. ${keyNote} A reviewer will check the marksheet.`;
+  } else if (chainProblem) {
+    status = 'REVIEW_REQUIRED';
+    summary = `The signature is valid, but the blockchain check did not pass. ${keyNote} A reviewer will check the marksheet.`;
   } else if (!issuerTrusted) {
     status = 'REVIEW_REQUIRED';
     summary = 'The signature is valid, but the issuing institution is not currently a trusted issuer. A reviewer will check it.';
@@ -268,6 +282,7 @@ export function assessMarksheet(
       keyPin: trust.pin,
       keyNote,
       transparency: trust.transparency,
+      chain: trust.chain,
       documentHash: sig.computedHash,
       hashMatches: sig.hashMatches,
       fileHashMatches: sig.fileHashMatches,

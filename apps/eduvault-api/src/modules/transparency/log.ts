@@ -161,6 +161,12 @@ export async function logEvent(data: LogEntryData) {
 
 /* -------------------------------------------------------------- Reads */
 
+/** Size and root of the log right now. */
+export async function currentTree() {
+  const l = await leaves();
+  return { size: l.length, root: merkleRoot(l, H) };
+}
+
 export async function signedTreeHead(): Promise<SignedTreeHead> {
   const l = await leaves();
   const key = await getLogKey();

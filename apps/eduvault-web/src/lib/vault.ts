@@ -5,6 +5,7 @@ import type {
   ConsentRequestDTO,
   InstitutionKeyDTO,
   KeyCertificate,
+  AnchorsResponse,
   LogEntryDTO,
   PreparedIssue,
   SignedTreeHead,
@@ -122,6 +123,7 @@ export const vaultApi = {
     (await api.patch<{ institution: InstitutionDTO }>(`/admin/institutions/${id}/status`, { status })).data.institution,
   /* Public transparency log */
   logHead: async () => (await api.get<SignedTreeHead>('/log/sth')).data,
+  logAnchors: async () => (await api.get<AnchorsResponse>('/log/anchors')).data,
   logEntries: async (start: number, limit = 50) => (await api.get<{ items: LogEntryDTO[]; total: number }>(`/log/entries?start=${start}&limit=${limit}`)).data,
 
   adminKeys: async () => (await api.get<{ root: RootKeyInfo; items: AdminKeyDTO[] }>('/admin/keys')).data,

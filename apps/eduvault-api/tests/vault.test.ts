@@ -17,7 +17,8 @@ import { env } from '../src/config/env';
 import { AuditLog } from '../src/modules/audit/audit.model';
 import { Institution } from '../src/modules/institutions/institution.model';
 import { migrateLegacyKeys } from '../src/modules/institutions/signingKeys.service';
-import { LogEntry, reconcileLog } from '../src/modules/transparency/log';
+import { AnchorRecord, anchorNow, setAnchorContractForTests } from '../src/modules/transparency/anchor';
+import { LogEntry, appendLog, currentTree, reconcileLog } from '../src/modules/transparency/log';
 import { testOutbox } from '../src/modules/mail/mailer';
 import { DEMO_PASSWORD, TEST_ROOT, collegeKeys, makeCertificate, rawPublicKey, seedDemoData, signHex, signText } from './fixtures';
 
@@ -587,5 +588,45 @@ describe('transparency log (Model B)', () => {
   it('entries cannot be changed or removed', async () => {
     await expect(LogEntry.updateOne({ index: 0 }, { $set: { leafHash: 'x' } })).rejects.toThrow(/immutable/);
     await expect(LogEntry.deleteOne({ index: 0 })).rejects.toThrow(/immutable/);
+  });
+});
+
+describe('blockchain anchoring (Model C)', () => {
+  /** Behaves like EduVaultAnchor.sol: anchors only grow, each gets a block time. */
+  const chain: { treeSize: number; rootHash: string; timestamp: number }[] = [];
+  const fake = {
+    anchorCount: async () => BigInt(chain.length),
+    latest: async () => {
+      const a = chain.at(-1)!;
+      return { treeSize: BigInt(a.treeSize), timestamp: BigInt(a.timestamp), rootHash: a.rootHash };
+    },
+    anchor: async (treeSize: number, rootHash: string) => {
+      if (chain.length && treeSize <= chain.at(-1)!.treeSize) throw new Error('LogMustGrow');
+      chain.push({ treeSize, rootHash, timestamp: Math.floor(Date.now() / 1000) });
+      return { wait: async () => ({ hash: `0x${'ab'.repeat(32)}`, blockNumber: chain.length, gasUsed: 76176n, logs: [chain.length - 1] }) };
+    },
+    parseAnchored: (r: { logs: unknown[] }) => ({ index: r.logs[0] as number, timestamp: chain[r.logs[0] as number].timestamp }),
+  };
+
+  it('anchors the log only when it has grown', async () => {
+    setAnchorContractForTests(fake);
+    const first = await anchorNow();
+    const tree = await currentTree();
+    expect(first).toMatchObject({ index: 0, treeSize: tree.size, rootHash: tree.root, gasUsed: 76176 });
+    expect(chain[0].rootHash).toBe(`0x${tree.root}`);
+    expect(await anchorNow()).toBeNull();
+
+    await appendLog({ type: 'KEY_RETIRED', institutionId: 'x', keyId: 'anchor-test', retiredAt: new Date().toISOString() });
+    const second = await anchorNow();
+    expect(second).toMatchObject({ index: 1, treeSize: tree.size + 1 });
+    expect(await AnchorRecord.countDocuments()).toBe(2);
+    setAnchorContractForTests(null);
+  });
+
+  it('lists anchors publicly', async () => {
+    const res = await request(app).get('/api/log/anchors');
+    expect(res.status).toBe(200);
+    expect(res.body.items).toHaveLength(2);
+    expect(res.body.items[0].index).toBe(1);
   });
 });

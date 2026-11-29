@@ -162,6 +162,25 @@ export function VaultVerificationDetails({ verification: v, documentId }: { veri
               }
             />
           )}
+          {v.chain && (
+            <Row
+              label="Blockchain"
+              value={
+                <span className="inline-flex items-start gap-1.5">
+                  <CheckMark ok={!v.chain.problem} />
+                  <span>
+                    {v.chain.problem
+                      ? 'The blockchain check did not pass'
+                      : v.chain.anchoredAt
+                        ? `Anchored on the blockchain — the marksheet existed by ${formatDate(v.chain.anchoredAt, true)}`
+                        : v.chain.anchorCount === 0
+                          ? 'No anchors on the blockchain yet'
+                          : 'Issued recently, not anchored yet. The log matches the latest anchor.'}
+                  </span>
+                </span>
+              }
+            />
+          )}
           {v.keyNote && <Row label="Key check" value={<span className="text-warning">{v.keyNote}</span>} />}
           <Row label="Document ID" value={v.documentId} mono />
           <Row label="Signing key" value={`${v.keyId}${v.keyFingerprint ? ` · ${v.keyFingerprint}` : ''}`} mono />

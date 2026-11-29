@@ -2,6 +2,7 @@ import { createApp } from './app';
 import { connectDB, disconnectDB } from './config/db';
 import { env } from './config/env';
 import { migrateLegacyKeys } from './modules/institutions/signingKeys.service';
+import { startAnchoring } from './modules/transparency/anchor';
 import { reconcileLog } from './modules/transparency/log';
 import { ADMIN_EMAIL, seedAdmin } from './scripts/seedData';
 
@@ -16,6 +17,7 @@ async function main() {
   if (migrated) console.log(`🔑 Retired the server-held signing keys of ${migrated} institution(s). Each college now creates its own key.`);
   const logged = await reconcileLog();
   if (logged) console.log(`📜 Added ${logged} earlier event(s) to the transparency log.`);
+  if (startAnchoring()) console.log(`⛓️  Anchoring the log on ${env.CHAIN_NAME} every ${env.ANCHOR_INTERVAL_MINUTES} min (contract ${env.ANCHOR_CONTRACT})`);
   if (!env.ROOT_PUBLIC_KEY) console.warn('⚠️  ROOT_PUBLIC_KEY is not set, so college keys cannot be certified. Run: npm run root-key');
 
   const server = createApp().listen(env.PORT, () => {

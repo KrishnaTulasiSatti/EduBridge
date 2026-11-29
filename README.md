@@ -179,6 +179,37 @@ key retirement, issued marksheet and revocation. Entries hold only IDs, public k
   and the marksheet itself are in the log. A failure raises an alarm on *College keys*; marksheets then go to review until an admin resets the witness.
 - Turn the check off with `EDUVAULT_TRANSPARENCY_LOG=off` (EduBridge), for example to compare models in experiments.
 
+### Blockchain anchors (Model C)
+
+`apps/chain` holds the **EduVaultAnchor** smart contract (Solidity, Hardhat). Every `ANCHOR_INTERVAL_MINUTES` EduVault writes the
+log's size and root to it, if the log grew. One anchor covers every certificate, issue and revocation since the last one
+(about 76,000 gas per anchor, not per document). Anchors can never be changed, the log size must always grow, and the time
+comes from the block, not from EduVault. Only the log root is on chain: no personal data.
+
+EduBridge reads the chain with **its own** `CHAIN_RPC_URL` and `ANCHOR_CONTRACT` and checks, on every import:
+1. EduVault's current log extends the newest anchor (a rewritten history is caught even by a partner that joined late);
+2. **backdating**: a marksheet dated T must be in the first anchor made after T + `ANCHOR_GRACE_MINUTES`. This catches an attacker
+   who controls EduVault and holds a stolen, already retired college key — something the signature and log checks alone cannot.
+
+**Run it locally**
+
+```bash
+npm run dev:chain   # local chain on :8545, deploys the contract, writes the settings into both .env files
+npm run dev         # in a second terminal (restart the APIs after the first dev:chain)
+```
+
+The local chain starts empty each time, and the contract always gets the same address. When you stop using it, set
+`EDUVAULT_CHAIN_CHECK=off` in `apps/edubridge-api/.env` (or empty `CHAIN_RPC_URL` in both), otherwise imports report the chain as unavailable.
+
+**Deploy on the Polygon Amoy test network**
+
+1. Create a **new, test-only** wallet (for example in MetaMask) and get free test POL from the Polygon faucet.
+2. Put its private key in `apps/chain/.env` as `DEPLOYER_PRIVATE_KEY` (see `apps/chain/.env.example`; the file is git-ignored).
+3. `npm run deploy:amoy -w @edubridge/chain`. It prints the contract address and saves it in `apps/chain/deployments/amoy.json`.
+4. On Render, **eduvault-api**: `CHAIN_RPC_URL=https://rpc-amoy.polygon.technology`, `CHAIN_NAME=Polygon Amoy test network`,
+   `CHAIN_OPERATOR_KEY` (the same test wallet key), `ANCHOR_CONTRACT`, `CHAIN_EXPLORER_URL=https://amoy.polygonscan.com`, `ANCHOR_INTERVAL_MINUTES=10`.
+5. On Render, **edubridge-api**: `CHAIN_RPC_URL`, `CHAIN_NAME`, `ANCHOR_CONTRACT` (typed in by hand) and `ANCHOR_GRACE_MINUTES=30`.
+
 ## Verification and volunteer workspace (Phase 4)
 
 - **Verification queue**: submitted applications, oldest first. A volunteer (or admin) **claims** one atomically, so two people

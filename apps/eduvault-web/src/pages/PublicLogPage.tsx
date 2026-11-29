@@ -1,7 +1,7 @@
 import { ListTree } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { LOG_ENTRY_LABELS, type LogEntryDTO, type SignedTreeHead } from '@eduvault/shared';
+import { LOG_ENTRY_LABELS, type AnchorsResponse, type LogEntryDTO, type SignedTreeHead } from '@eduvault/shared';
 import { EmptyState, PageHeader, Skeleton } from '@/components/dashboard/widgets';
 import { Logo, SimulationNotice } from '@/components/brand/Logo';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
@@ -47,10 +47,12 @@ export default function PublicLogPage({ standalone = false }: { standalone?: boo
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [fp, setFp] = useState('');
+  const [anchors, setAnchors] = useState<AnchorsResponse | null>(null);
 
   useEffect(() => {
     void (async () => {
       try {
+        void vaultApi.logAnchors().then(setAnchors, () => setAnchors({ chain: null, items: [] }));
         const h = await vaultApi.logHead();
         setHead(h);
         setFp(await fingerprintOf(h.logPublicKey));
@@ -112,6 +114,50 @@ export default function PublicLogPage({ standalone = false }: { standalone?: boo
           )}
         </CardBody>
       </Card>
+
+      {anchors?.chain && (
+        <Card className="mb-6">
+          <CardHeader
+            title="Blockchain anchors"
+            description={`Every few minutes the log’s size and root are written to a smart contract on ${anchors.chain.name}. Anchors can never be changed, and their time is set by the chain.`}
+          />
+          <CardBody className="space-y-3">
+            <p className="break-all font-mono text-[12.5px] text-muted-foreground">
+              Contract{' '}
+              {anchors.chain.explorerUrl ? (
+                <a className="text-primary-ink hover:underline" href={`${anchors.chain.explorerUrl}/address/${anchors.chain.contract}`} target="_blank" rel="noreferrer">
+                  {anchors.chain.contract}
+                </a>
+              ) : (
+                anchors.chain.contract
+              )}
+            </p>
+            {anchors.items.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No anchors yet. The first one is made a few minutes after the log has entries.</p>
+            ) : (
+              <ul className="divide-y divide-border rounded-lg border border-border">
+                {anchors.items.slice(0, 10).map((a) => (
+                  <li key={a.index} className="flex flex-col gap-1 px-4 py-2.5 text-[13px] sm:flex-row sm:items-center sm:gap-4">
+                    <span className="w-24 shrink-0 font-mono text-subtle">Anchor {a.index}</span>
+                    <span className="shrink-0">{a.treeSize} entries</span>
+                    <span className="min-w-0 flex-1 truncate font-mono text-subtle" title={a.rootHash}>
+                      {a.rootHash}
+                    </span>
+                    {anchors.chain?.explorerUrl ? (
+                      <a className="shrink-0 font-mono text-primary-ink hover:underline" href={`${anchors.chain.explorerUrl}/tx/${a.txHash}`} target="_blank" rel="noreferrer">
+                        {a.txHash.slice(0, 10)}…
+                      </a>
+                    ) : (
+                      <span className="shrink-0 font-mono text-subtle">{a.txHash.slice(0, 10)}…</span>
+                    )}
+                    <span className="shrink-0 text-muted-foreground">{formatDate(a.timestamp, true)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardBody>
+        </Card>
+      )}
 
       <Card>
         <CardHeader title="Entries" description="Newest first. No names or marks are stored here, only IDs and hashes." />

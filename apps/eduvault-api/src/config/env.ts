@@ -31,6 +31,19 @@ const envSchema = z.object({
    */
   LOG_SIGNING_KEY: z.string().trim().regex(/^[A-Za-z0-9_-]{43}$/).or(z.literal('')).default(''),
 
+  /**
+   * Model C (blockchain). Leave CHAIN_RPC_URL empty to switch it off.
+   * CHAIN_OPERATOR_KEY is the private key of the wallet that may add anchors (hex, 0x...).
+   * Locally `npm run dev:chain` fills these in.
+   */
+  CHAIN_RPC_URL: z.string().trim().optional().default(''),
+  CHAIN_NAME: z.string().trim().default('Blockchain'),
+  CHAIN_OPERATOR_KEY: z.string().trim().regex(/^(0x)?[0-9a-fA-F]{64}$/).or(z.literal('')).default(''),
+  ANCHOR_CONTRACT: z.string().trim().regex(/^0x[0-9a-fA-F]{40}$/).or(z.literal('')).default(''),
+  ANCHOR_INTERVAL_MINUTES: z.coerce.number().min(0.1).max(1440).default(5),
+  /** Block explorer for links, e.g. https://amoy.polygonscan.com */
+  CHAIN_EXPLORER_URL: z.string().trim().optional().default(''),
+
   /** The EduBridge platform, registered as a partner that may request documents. */
   EDUBRIDGE_CLIENT_ID: z.string().min(3).default('edubridge'),
   EDUBRIDGE_CLIENT_SECRET: z.string().min(32, 'EDUBRIDGE_CLIENT_SECRET must be at least 32 characters'),

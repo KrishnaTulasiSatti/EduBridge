@@ -1,0 +1,5 @@
+artifacts
+cache
+.env
+# The local chain starts empty each time; only test-network deployments are kept.
+deployments/localhost.json

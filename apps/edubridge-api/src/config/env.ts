@@ -17,6 +17,16 @@ const envSchema = z.object({
   EDUVAULT_ROOT_PUBLIC_KEY: z.string().trim().optional().default(''),
   /** Model B: check EduVault's public transparency log on every import ('on') or skip it ('off'). */
   EDUVAULT_TRANSPARENCY_LOG: z.enum(['on', 'off']).default('on'),
+  /**
+   * Model C: the blockchain EduVault anchors its log on. EduBridge keeps its own copy of these, so it
+   * reads the chain directly. Leave CHAIN_RPC_URL empty to switch the chain check off.
+   */
+  CHAIN_RPC_URL: z.string().trim().optional().default(''),
+  CHAIN_NAME: z.string().trim().default('Blockchain'),
+  ANCHOR_CONTRACT: z.string().trim().regex(/^0x[0-9a-fA-F]{40}$/).or(z.literal('')).default(''),
+  EDUVAULT_CHAIN_CHECK: z.enum(['on', 'off']).default('on'),
+  /** How long after issue a marksheet may take to appear in an anchor. Must be more than EduVault's anchor interval. */
+  ANCHOR_GRACE_MINUTES: z.coerce.number().min(1).max(10080).default(30),
   /** PAN Registry (simulation) used to verify sponsors' PAN with an OTP. */
   PAN_REGISTRY_URL: z.string().url().default('http://localhost:5200'),
   PAN_REGISTRY_CLIENT_ID: z.string().default('edubridge'),

@@ -37,6 +37,13 @@ services:
         fromService: { type: web, name: eduvault-api, envVarKey: EDUBRIDGE_CLIENT_SECRET }
       - key: EDUVAULT_ROOT_PUBLIC_KEY # type it in yourself; never copy it from EduVault's service
         sync: false
+      # Model C (optional): EduBridge's own copy of the chain settings
+      - key: CHAIN_RPC_URL
+        sync: false
+      - key: CHAIN_NAME
+        sync: false
+      - key: ANCHOR_CONTRACT
+        sync: false
       - key: PAN_REGISTRY_URL # e.g. https://pan-registry-api.onrender.com
         sync: false
       - key: PAN_REGISTRY_CLIENT_ID
@@ -94,6 +101,17 @@ services:
       - key: JWT_ACCESS_SECRET
         generateValue: true
       - key: ROOT_PUBLIC_KEY # from npm run root-key (public half only)
+        sync: false
+      # Model C (optional): leave CHAIN_RPC_URL empty to switch it off
+      - key: CHAIN_RPC_URL
+        sync: false
+      - key: CHAIN_NAME
+        sync: false
+      - key: CHAIN_OPERATOR_KEY # test-only wallet; may only add anchors
+        sync: false
+      - key: ANCHOR_CONTRACT
+        sync: false
+      - key: CHAIN_EXPLORER_URL
         sync: false
       - key: EDUBRIDGE_CLIENT_ID
         value: edubridge

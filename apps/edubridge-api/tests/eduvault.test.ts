@@ -7,6 +7,7 @@ import {
   inclusionPath,
   leafHashOf,
   merkleRoot,
+  type ChainAnchor,
   type LogEntryData,
   type SignedTreeHead,
   type IssuerRegistryEntry,
@@ -22,6 +23,7 @@ import { env } from '../src/config/env';
 import { AppError } from '../src/utils/AppError';
 import { TrustedKey } from '../src/modules/eduvault/trustedKeys';
 import { LogWitness } from '../src/modules/eduvault/witness';
+import { chainClient } from '../src/modules/eduvault/chain';
 import { VaultError, vaultClient } from '../src/modules/eduvault/vaultClient';
 import { assessMarksheet, checkKeyCertificate, institutionsMatch, namesMatch } from '../src/modules/eduvault/verify';
 import { DEMO_PASSWORD, seedDemoUsers } from './fixtures';
@@ -450,6 +452,79 @@ describe('Verify using EduVault', () => {
       // A check run by the admin saves the current state again.
       expect((await request(app).post('/api/eduvault-log/check').set('Authorization', adminToken)).status).toBe(200);
       expect(await LogWitness.countDocuments()).toBe(1);
+    });
+  });
+
+  describe('blockchain anchors (Model C)', () => {
+    const HOUR = 3600 * 1000;
+    let anchors: ChainAnchor[] = [];
+    const anchorAt = (size: number, ago: number, root = merkleRoot(log.leaves.slice(0, size), Hb)): ChainAnchor => ({
+      index: anchors.length,
+      treeSize: size,
+      rootHash: root,
+      timestamp: new Date(Date.now() - ago).toISOString(),
+    });
+    const importOnce = async (pkg: RedeemResponse, code: string) => {
+      const state = await startImport();
+      vi.spyOn(vaultClient, 'redeem').mockResolvedValue(pkg);
+      const res = await complete({ state, code: code.repeat(43) });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      return res.body.application.documents.find((d: { type: string }) => d.type === 'MARKSHEET');
+    };
+    const set = (...list: ChainAnchor[]) => {
+      anchors = list.map((a, index) => ({ ...a, index }));
+    };
+
+    beforeEach(() => {
+      env.CHAIN_RPC_URL = 'http://chain.test';
+      env.ANCHOR_CONTRACT = `0x${'1'.repeat(40)}`;
+      vi.spyOn(chainClient, 'count').mockImplementation(async () => anchors.length);
+      vi.spyOn(chainClient, 'at').mockImplementation(async (i) => anchors[i]);
+    });
+    afterAll(() => {
+      env.CHAIN_RPC_URL = '';
+      env.ANCHOR_CONTRACT = '';
+    });
+
+    it('shows when a marksheet was anchored on the chain', async () => {
+      const pkg = signed(payload({ documentId: 'EVM-2026-001001', issuedAt: new Date(Date.now() - 2 * HOUR).toISOString() }));
+      set(anchorAt(log.leaves.length, HOUR));
+      const doc = await importOnce(pkg, 'r');
+      expect(doc.status).toBe('VERIFIED');
+      expect(doc.verification.chain).toMatchObject({ anchorCount: 1, anchoredAt: anchors[0].timestamp, pending: false });
+      expect(doc.verification.chain.problem).toBeFalsy();
+    });
+
+    it('catches a backdated marksheet that is missing from the anchor made after its date', async () => {
+      // An attacker controls EduVault and a stolen key: the forged marksheet is logged now, but dated three days ago.
+      const before = log.leaves.length;
+      const pkg = signed(payload({ documentId: 'EVM-2026-001002', issuedAt: new Date(Date.now() - 72 * HOUR).toISOString() }));
+      set(anchorAt(before, 48 * HOUR), anchorAt(log.leaves.length, 0));
+      const doc = await importOnce(pkg, 's');
+      expect(doc.status).toBe('REVIEW_REQUIRED');
+      expect(doc.verification.chain).toMatchObject({ problem: 'BACKDATED', dueAnchorAt: anchors[0].timestamp });
+    });
+
+    it('accepts a just-issued marksheet that is not anchored yet', async () => {
+      const before = log.leaves.length;
+      const pkg = signed(payload({ documentId: 'EVM-2026-001003' }));
+      set(anchorAt(before, 0.2 * HOUR));
+      const doc = await importOnce(pkg, 't');
+      expect(doc.status).toBe('VERIFIED');
+      expect(doc.verification.chain).toMatchObject({ pending: true });
+    });
+
+    it('catches a log that differs from the anchored one, even without earlier visits', async () => {
+      const pkg = signed(payload({ documentId: 'EVM-2026-001004' }));
+      set(anchorAt(log.leaves.length - 1, HOUR, 'ab'.repeat(32)));
+      expect((await importOnce(pkg, 'u')).verification.chain.problem).toBe('CHAIN_MISMATCH');
+      set(anchorAt(log.leaves.length + 5, HOUR, 'cd'.repeat(32)));
+      expect((await importOnce(pkg, 'v')).verification.chain.problem).toBe('BEHIND_CHAIN');
+    });
+
+    it('reports the service as unavailable when the chain cannot be reached', async () => {
+      vi.spyOn(chainClient, 'count').mockRejectedValue(new Error('RPC down'));
+      expect((await importOnce(signed(payload()), 'w')).status).toBe('SERVICE_UNAVAILABLE');
     });
   });
 

@@ -12,6 +12,7 @@ import { AUDIT_ACTIONS, audit } from '../audit/audit.service';
 import { User } from '../auth/user.model';
 import { sha256, sniffMimeType, storage } from '../storage/storage';
 import { pinKey } from './trustedKeys';
+import { ChainUnavailable, chainConfigured, checkChain } from './chain';
 import { LogUnavailable, checkTransparency } from './witness';
 import { VaultError, vaultClient } from './vaultClient';
 import { assessMarksheet, checkKeyCertificate, fingerprintOfRaw, type KeyTrust } from './verify';
@@ -140,7 +141,8 @@ export async function completeImport(userId: string, input: { state: string; cod
   if (env.EDUVAULT_TRANSPARENCY_LOG === 'on' && issuer && cert.certified && cert.key?.certificate && cert.certifiedPublicKey) {
     const d = shared.document;
     try {
-      trust.transparency = await checkTransparency(
+      const docEntry = { type: 'MARKSHEET_ISSUED' as const, institutionId: d.payload.issuer.institutionId, keyId: d.signature.keyId, documentId: d.payload.documentId, documentHash: d.signature.documentHash };
+      const { result, sth } = await checkTransparency(
         {
           type: 'KEY_CERTIFIED',
           institutionId: issuer.institutionId,
@@ -149,12 +151,20 @@ export async function completeImport(userId: string, input: { state: string; cod
           custody: cert.key.custody,
           certificateSignature: cert.key.certificate.signature,
         },
-        { type: 'MARKSHEET_ISSUED', institutionId: d.payload.issuer.institutionId, keyId: d.signature.keyId, documentId: d.payload.documentId, documentHash: d.signature.documentHash },
+        docEntry,
         userId,
         req,
       );
+      trust.transparency = result;
+      // Model C builds on the log: only when the log itself checked out.
+      if (chainConfigured() && !result.problem) {
+        trust.chain = await checkChain(sth, docEntry, d.payload.issuedAt);
+        if (trust.chain.problem) {
+          await audit({ actorId: userId, actorRole: 'STUDENT', action: AUDIT_ACTIONS.TRANSPARENCY_ALARM, resourceType: 'Application', resourceId: String(pending.application), metadata: { source: 'blockchain', reason: trust.chain.problem, documentId: d.payload.documentId }, req });
+        }
+      }
     } catch (e) {
-      if (!(e instanceof LogUnavailable)) throw e;
+      if (!(e instanceof LogUnavailable || e instanceof ChainUnavailable)) throw e;
       logUnavailable = true;
     }
   }
@@ -177,7 +187,7 @@ export async function completeImport(userId: string, input: { state: string; cod
     assessed.verification.summary = 'The marksheet was received, but the EduVault issuer registry could not be reached to check its signature. Please import it again later.';
   } else if (logUnavailable && assessed.status === 'VERIFIED') {
     status = 'SERVICE_UNAVAILABLE';
-    assessed.verification.summary = 'The signature is valid, but EduVault’s public log could not be reached to finish the check. Please import it again later.';
+    assessed.verification.summary = 'The signature is valid, but EduVault’s public log or the blockchain could not be reached to finish the check. Please import it again later.';
   }
 
   // Store the signed PDF itself; the signature details are kept with the document's verification record.
@@ -225,6 +235,8 @@ export async function completeImport(userId: string, input: { state: string; cod
       keyPin: assessed.verification.keyPin,
       logChecked: !!assessed.verification.transparency,
       logProblem: assessed.verification.transparency?.problem,
+      chainChecked: !!assessed.verification.chain,
+      chainProblem: assessed.verification.chain?.problem,
       status,
     },
     req,
