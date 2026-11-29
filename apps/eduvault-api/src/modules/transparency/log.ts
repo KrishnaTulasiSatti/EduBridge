@@ -14,6 +14,7 @@ import {
   type LogEntryData,
   type LogEntryDTO,
   type SignedTreeHead,
+  type SubtreeCache,
   type TreeHead,
 } from '@eduvault/shared';
 import { env } from '../../config/env';
@@ -73,6 +74,10 @@ async function getLogKey() {
 /* ------------------------------------------------------------- Leaves */
 
 let cache: string[] = [];
+/** Hashes of full sub-trees. They never change in an append-only log, so proofs stay fast as it grows. */
+let subtrees: SubtreeCache = new Map();
+/** Leaf hash → its first position in the log. */
+let positions = new Map<string, number>();
 
 /** All leaf hashes in order. Cached: the log only grows, so only new entries are read. */
 async function leaves() {
@@ -80,8 +85,11 @@ async function leaves() {
   for (const e of fresh) {
     if (e.index !== cache.length) {
       cache = [];
+      subtrees = new Map();
+      positions = new Map();
       return leaves();
     }
+    if (!positions.has(e.leafHash)) positions.set(e.leafHash, cache.length);
     cache.push(e.leafHash);
   }
   return cache;
@@ -164,13 +172,13 @@ export async function logEvent(data: LogEntryData) {
 /** Size and root of the log right now. */
 export async function currentTree() {
   const l = await leaves();
-  return { size: l.length, root: merkleRoot(l, H) };
+  return { size: l.length, root: merkleRoot(l, H, subtrees) };
 }
 
 export async function signedTreeHead(): Promise<SignedTreeHead> {
   const l = await leaves();
   const key = await getLogKey();
-  const head: TreeHead = { schema: 'eduvault.tree-head/v1', treeSize: l.length, rootHash: merkleRoot(l, H), timestamp: new Date().toISOString() };
+  const head: TreeHead = { schema: 'eduvault.tree-head/v1', treeSize: l.length, rootHash: merkleRoot(l, H, subtrees), timestamp: new Date().toISOString() };
   const digest = crypto.createHash('sha256').update(canonicalJson(head)).digest();
   return { head, signature: crypto.sign(null, digest, key.privateKey).toString('base64'), logPublicKey: key.publicKey };
 }
@@ -179,15 +187,15 @@ export async function inclusionProof(leafHash: string, treeSize?: number): Promi
   const l = await leaves();
   const size = treeSize ?? l.length;
   if (size > l.length || size < 1) throw AppError.badRequest('Unknown tree size');
-  const leafIndex = l.slice(0, size).indexOf(leafHash);
-  if (leafIndex < 0) throw new AppError(404, 'NOT_IN_LOG', 'This entry is not in the log');
-  return { leafIndex, treeSize: size, path: inclusionPath(leafIndex, l.slice(0, size), H) };
+  const leafIndex = positions.get(leafHash) ?? -1;
+  if (leafIndex < 0 || leafIndex >= size) throw new AppError(404, 'NOT_IN_LOG', 'This entry is not in the log');
+  return { leafIndex, treeSize: size, path: inclusionPath(leafIndex, l, H, subtrees, size) };
 }
 
 export async function consistencyProof(first: number, second: number): Promise<ConsistencyProof> {
   const l = await leaves();
   if (first < 0 || first > second || second > l.length) throw AppError.badRequest('Unknown tree sizes');
-  return { first, second, path: consistencyPath(first, l.slice(0, second), H) };
+  return { first, second, path: consistencyPath(first, l, H, subtrees, second) };
 }
 
 export async function entries(start: number, limit: number): Promise<LogEntryDTO[]> {
@@ -224,5 +232,7 @@ logRouter.get('/entries', async (req, res) => {
 /** For tests: forget the cached leaves and key. */
 export const resetLogCache = () => {
   cache = [];
+  subtrees = new Map();
+  positions = new Map();
   logKey = null;
 };

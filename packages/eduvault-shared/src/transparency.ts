@@ -70,7 +70,11 @@ export interface ConsistencyProof {
 /** SHA-256 over bytes. Passed in, so this file works in Node and in the browser. */
 export type HashFn = (data: Uint8Array) => Uint8Array;
 
-const hexToBytes = (hex: string) => Uint8Array.from(hex.match(/.{2}/g) ?? [], (h) => parseInt(h, 16));
+const hexToBytes = (hex: string) => {
+  const out = new Uint8Array(hex.length >> 1);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+  return out;
+};
 const bytesToHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 const concat = (...parts: Uint8Array[]) => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -96,34 +100,74 @@ const splitPoint = (n: number) => {
   return k;
 };
 
+/**
+ * Optional cache of sub-tree hashes. In an append-only log a full, aligned block of 2^k entries never
+ * changes, so its hash can be kept forever. With a cache, each proof costs about log2(n) new hashes
+ * instead of n. Use one cache per log; never share it between different logs.
+ */
+export type SubtreeCache = Map<string, string>;
+
+const isPow2 = (x: number) => x > 0 && (x & (x - 1)) === 0;
+
+/** Merkle Tree Hash of leaves[lo, hi). Every left sub-tree in RFC 6962's split is full and aligned, so it can be cached. */
+function rangeRoot(leaves: string[], lo: number, hi: number, hash: HashFn, cache?: SubtreeCache): string {
+  const n = hi - lo;
+  if (n === 1) return leaves[lo];
+  const key = cache && isPow2(n) ? `${lo}:${n}` : '';
+  if (key) {
+    const hit = cache!.get(key);
+    if (hit) return hit;
+  }
+  const k = splitPoint(n);
+  const r = nodeHash(hash, rangeRoot(leaves, lo, lo + k, hash, cache), rangeRoot(leaves, lo + k, hi, hash, cache));
+  if (key) cache!.set(key, r);
+  return r;
+}
+
 /** Merkle Tree Hash (RFC 6962 §2.1) over leaf hashes. */
-export function merkleRoot(leaves: string[], hash: HashFn): string {
+export function merkleRoot(leaves: string[], hash: HashFn, cache?: SubtreeCache): string {
   if (leaves.length === 0) return bytesToHex(hash(new Uint8Array()));
-  if (leaves.length === 1) return leaves[0];
-  const k = splitPoint(leaves.length);
-  return nodeHash(hash, merkleRoot(leaves.slice(0, k), hash), merkleRoot(leaves.slice(k), hash));
+  return rangeRoot(leaves, 0, leaves.length, hash, cache);
 }
 
-/** Audit path for leaf m in the tree of these leaves (RFC 6962 §2.1.1). */
-export function inclusionPath(m: number, leaves: string[], hash: HashFn): string[] {
-  if (leaves.length <= 1) return [];
-  const k = splitPoint(leaves.length);
-  return m < k
-    ? [...inclusionPath(m, leaves.slice(0, k), hash), merkleRoot(leaves.slice(k), hash)]
-    : [...inclusionPath(m - k, leaves.slice(k), hash), merkleRoot(leaves.slice(0, k), hash)];
-}
-
-/** Consistency proof between the first m leaves and all leaves (RFC 6962 §2.1.2). */
-export function consistencyPath(m: number, leaves: string[], hash: HashFn): string[] {
-  const sub = (m: number, d: string[], whole: boolean): string[] => {
-    if (m === d.length) return whole ? [] : [merkleRoot(d, hash)];
-    const k = splitPoint(d.length);
-    return m <= k
-      ? [...sub(m, d.slice(0, k), whole), merkleRoot(d.slice(k), hash)]
-      : [...sub(m - k, d.slice(k), false), merkleRoot(d.slice(0, k), hash)];
+/** Audit path for leaf m in the tree of the first `size` leaves (default: all) (RFC 6962 §2.1.1). */
+export function inclusionPath(m: number, leaves: string[], hash: HashFn, cache?: SubtreeCache, size = leaves.length): string[] {
+  const path: string[] = [];
+  const walk = (m: number, lo: number, hi: number) => {
+    if (hi - lo <= 1) return;
+    const k = splitPoint(hi - lo);
+    if (m < k) {
+      walk(m, lo, lo + k);
+      path.push(rangeRoot(leaves, lo + k, hi, hash, cache));
+    } else {
+      walk(m - k, lo + k, hi);
+      path.push(rangeRoot(leaves, lo, lo + k, hash, cache));
+    }
   };
-  if (m <= 0 || m >= leaves.length) return [];
-  return sub(m, leaves, true);
+  walk(m, 0, size);
+  return path;
+}
+
+/** Consistency proof between the first m leaves and the first `size` leaves (default: all) (RFC 6962 §2.1.2). */
+export function consistencyPath(m: number, leaves: string[], hash: HashFn, cache?: SubtreeCache, size = leaves.length): string[] {
+  if (m <= 0 || m >= size) return [];
+  const path: string[] = [];
+  const sub = (m: number, lo: number, hi: number, whole: boolean) => {
+    if (m === hi - lo) {
+      if (!whole) path.push(rangeRoot(leaves, lo, hi, hash, cache));
+      return;
+    }
+    const k = splitPoint(hi - lo);
+    if (m <= k) {
+      sub(m, lo, lo + k, whole);
+      path.push(rangeRoot(leaves, lo + k, hi, hash, cache));
+    } else {
+      sub(m - k, lo + k, hi, false);
+      path.push(rangeRoot(leaves, lo, lo + k, hash, cache));
+    }
+  };
+  sub(m, 0, size, true);
+  return path;
 }
 
 /** Checks an inclusion proof (RFC 9162 §2.1.3.2). */
@@ -158,7 +202,6 @@ export function verifyConsistency(first: number, second: number, firstHash: stri
   if (first === second) return path.length === 0 && firstHash === secondHash;
   if (first === 0) return true; // Every tree extends the empty tree.
   if (path.length === 0) return false;
-  const isPow2 = (x: number) => (x & (x - 1)) === 0;
   const p = isPow2(first) ? [firstHash, ...path] : [...path];
   let fn = first - 1;
   let sn = second - 1;

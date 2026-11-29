@@ -15,10 +15,11 @@
     "ml:setup": "npm run setup -w @edubridge/ml-service",
     "build": "npm run build -w @edubridge/api && npm run build -w @edubridge/web && npm run build -w @eduvault/api && npm run build -w @eduvault/web && npm run build -w @panregistry/api",
     "test": "npm run test -w @edubridge/api && npm run test -w @eduvault/api && npm run test -w @panregistry/api && npm run test -w @edubridge/chain && npm run test -w @edubridge/ml-service",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p research/tsconfig.json",
     "seed": "npm run seed -w @edubridge/api && npm run seed -w @eduvault/api && npm run seed -w @panregistry/api",
     "root-key": "npm run root-key -w @eduvault/api --",
-    "dev:chain": "npm run dev -w @edubridge/chain"
+    "dev:chain": "npm run dev -w @edubridge/chain",
+    "research": "tsx research/run.ts"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { consistencyPath, inclusionPath, leafHashOf, merkleRoot, verifyConsistency, verifyInclusion } from '@eduvault/shared';
+import { consistencyPath, inclusionPath, leafHashOf, merkleRoot, verifyConsistency, verifyInclusion, type SubtreeCache } from '@eduvault/shared';
 
 const H = (d: Uint8Array) => new Uint8Array(crypto.createHash('sha256').update(d).digest());
 const leaves = (n: number) =>
@@ -41,5 +41,19 @@ describe('Merkle tree (RFC 6962)', () => {
     forked[2] = leaves(41)[40];
     const path = consistencyPath(5, forked.slice(0, 9), H);
     expect(verifyConsistency(5, 9, merkleRoot(l.slice(0, 5), H), merkleRoot(forked.slice(0, 9), H), path, H)).toBe(false);
+  });
+
+  it('the sub-tree cache gives the same roots and proofs while the log grows', () => {
+    const all = leaves(70);
+    const cache: SubtreeCache = new Map();
+    for (let n = 1; n <= 70; n++) {
+      const l = all.slice(0, n);
+      expect(merkleRoot(all, H, cache) && merkleRoot(l, H, cache)).toBe(merkleRoot(l, H));
+      for (const m of [0, Math.floor(n / 2), n - 1]) {
+        expect(inclusionPath(m, all, H, cache, n)).toEqual(inclusionPath(m, l, H));
+        if (m > 0) expect(consistencyPath(m, all, H, cache, n)).toEqual(consistencyPath(m, l, H));
+      }
+    }
+    expect(cache.size).toBeGreaterThan(0);
   });
 });

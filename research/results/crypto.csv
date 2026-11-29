@@ -1,0 +1,6 @@
+operation,medianMs,p95Ms
+SHA-256 of a 300 KB marksheet PDF,0.236,0.604
+SHA-256 of the canonical record,0.002,0.004
+Ed25519 sign (college issues),0.05,0.114
+Ed25519 verify (one signature),0.132,0.333
+Model A check: certificate + marksheet signature,0.274,0.667

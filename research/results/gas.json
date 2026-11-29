@@ -1,0 +1,22 @@
+{
+  "anchorDeploy": 338493,
+  "anchorFirst": 90886,
+  "anchorSteady": 76187,
+  "naiveDeploy": 271852,
+  "naivePerDocument": 44122,
+  "naiveRevoke": 44105,
+  "naiveBatch": {
+    "10": {
+      "total": 250235,
+      "perDocument": 25024
+    },
+    "100": {
+      "total": 2306063,
+      "perDocument": 23061
+    },
+    "500": {
+      "total": 11442919,
+      "perDocument": 22886
+    }
+  }
+}
